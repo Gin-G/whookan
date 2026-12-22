@@ -84,7 +84,7 @@ Smoke test (hits production by default): `SMOKE_TEST_URL=... python tests/smoke_
 - `frontend-build.yaml` does the same for `whokan/frontend/**` and `Dockerfile.frontend`, without tests or a smoke test.
 - ArgoCD syncs `whohelm/`. The Argo Application is not defined in this repo. Chart-only changes don't trigger either workflow.
 - The ingress sends `/api`, `/docs`, `/redoc` and `/openapi.json` to the backend and `/` to the frontend.
-- Secrets: SecretStore `openbao-backend` (OpenBao KV v2). ExternalSecrets supply `whokan-secret-key` (`SECRET_KEY`) and the CNPG superuser/app-user credentials.
+- Secrets: ClusterSecretStore `openbao-k8s-backend` (OpenBao KV v2). ExternalSecrets supply `whokan-secret-key` (`SECRET_KEY`) and the CNPG superuser/app-user credentials.
 - Migrations run automatically at backend startup via Alembic.
 
 ## Conventions
