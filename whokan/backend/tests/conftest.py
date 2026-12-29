@@ -7,6 +7,7 @@ SQLAlchemy engine and settings objects pick up the test database URL and secret 
 import os
 
 # Must be set before importing any app modules
+os.environ.setdefault("RATE_LIMITS", "false")
 os.environ.setdefault("SECRET_KEY", "test-secret-key-for-whokan-ci-testing-32chars!")
 os.environ["DATABASE_URL"] = os.environ.get(
     "TEST_DATABASE_URL",
@@ -48,6 +49,8 @@ def clean_db():
     """Truncate all tables before every test so each test starts fresh."""
     db = _SessionLocal()
     try:
+        db.execute(text("DELETE FROM notifications"))
+        db.execute(text("DELETE FROM endorsements"))
         db.execute(text("DELETE FROM chat_messages"))
         db.execute(text("DELETE FROM post_votes"))
         db.execute(text("DELETE FROM post_comments"))
@@ -137,3 +140,22 @@ def second_auth_headers(client, second_user_payload, registered_second_user):
     )
     assert resp.status_code == 200, resp.text
     return {"Authorization": f"Bearer {resp.json()['access_token']}"}
+
+
+@pytest.fixture()
+def admin_headers(client, db):
+    """A third person, who is an admin."""
+    from app.db.models import User
+    login = {"email": "admin@example.com", "password": "adminpassword1"}
+    client.post("/api/v1/users/", json={**login, "name": "Ada Admin"})
+    db.query(User).filter(User.email == login["email"]).update({"is_admin": True})
+    db.commit()
+    token = client.post("/api/v1/auth/login", data={"username": login["email"], "password": login["password"]}).json()
+    return {"Authorization": f"Bearer {token['access_token']}"}
+
+
+@pytest.fixture()
+def python_skill(client, auth_headers):
+    """The first user's Python skill; returns its ID."""
+    resp = client.post("/api/v1/users/me/skills", json={"name": "Python"}, headers=auth_headers)
+    return resp.json()["skills"][0]["id"]

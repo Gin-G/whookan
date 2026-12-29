@@ -1,29 +1,53 @@
 # app/api/endpoints/users.py
+from collections import defaultdict
 from typing import Any, List, Optional
+from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Response
-from sqlalchemy.orm import Session
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from sqlalchemy.orm import Session, object_session
 
+from app.core.ratelimit import per_user, per_visitor
 from app.core.security import verify_password
 from app.deps import get_current_user, get_db
-from app.db.session import create_user, delete_user, get_users_by_skill, get_user_by_email
+from app.db.session import create_user, delete_user, find_users, get_user_by_email
 from app.schemas.user import AccountDeletion, rank, User, UserCreate, UserUpdate
-from app.db.models import User as UserModel
+from app.db.models import Endorsement, User as UserModel
+from app.notify import notify
 
 router = APIRouter()
 
 
+def users_out(db: Session, users: List[UserModel], viewer: UserModel) -> List[dict]:
+    endorsers = defaultdict(set)
+    for e in db.query(Endorsement).filter(Endorsement.user_id.in_([u.id for u in users])):
+        endorsers[e.user_id, e.skill_id].add(e.endorser_id)
+    return [
+        {
+            "id": user.id,
+            "email": user.email,
+            "name": user.name,
+            "title": user.title,
+            "company": user.company,
+            "skills": [
+                {
+                    "id": skill.id,
+                    "name": skill.name,
+                    "endorsements": len(endorsers[user.id, skill.id]),
+                    "endorsed": viewer.id in endorsers[user.id, skill.id],
+                }
+                for skill in user.skills
+            ],
+            "helped_count": user.helped_count,
+            "rank": rank(user.helped_count),
+            "is_admin": user.is_admin,
+        }
+        for user in users
+    ]
+
+
 def user_out(user: UserModel) -> dict:
-    return {
-        "id": user.id,
-        "email": user.email,
-        "name": user.name,
-        "title": user.title,
-        "company": user.company,
-        "skills": [{"id": str(skill.id), "name": skill.name} for skill in user.skills],
-        "helped_count": user.helped_count,
-        "rank": rank(user.helped_count),
-    }
+    """The user, as they see themselves"""
+    return users_out(object_session(user), [user], user)[0]
 
 
 @router.get("/me", response_model=User)
@@ -56,7 +80,8 @@ def update_user_me(
     return user_out(current_user)
 
 
-@router.post("/me/delete", status_code=204, response_class=Response)
+@router.post("/me/delete", status_code=204, response_class=Response,
+             dependencies=[per_user("password", 10, 900)])
 def delete_user_me(
     deletion: AccountDeletion,
     current_user: UserModel = Depends(get_current_user),
@@ -70,7 +95,7 @@ def delete_user_me(
     delete_user(db, current_user)
 
 
-@router.post("/", response_model=User)
+@router.post("/", response_model=User, dependencies=[per_visitor("register", 10, 3600)])
 def create_user_endpoint(user_in: UserCreate, db: Session = Depends(get_db)) -> Any:
     """
     Create new user
@@ -98,19 +123,42 @@ def create_user_endpoint(user_in: UserCreate, db: Session = Depends(get_db)) -> 
 
 @router.get("/", response_model=List[User])
 def read_users(
-    skill: Optional[str] = None, 
+    skill: Optional[str] = None,
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db)
 ) -> Any:
     """
-    Retrieve users. If skill is provided, filter users by skill.
+    Other people, most helpful first. If skill is provided, only those who have it.
     """
-    if skill:
-        users = get_users_by_skill(db, skill)
+    users = find_users(db, skill).filter(UserModel.id != current_user.id).offset(offset).limit(limit).all()
+    return users_out(db, users, current_user)
+
+
+@router.post("/{user_id}/skills/{skill_id}/endorse")
+def toggle_endorsement(
+    user_id: UUID,
+    skill_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db)
+) -> Any:
+    """
+    Vouch for a colleague's skill, or take it back
+    """
+    if user_id == current_user.id:
+        raise HTTPException(status_code=400, detail="You can't endorse yourself")
+    user = db.query(UserModel).filter(UserModel.id == user_id, UserModel.is_active).first()
+    skill = next((s for s in user.skills if s.id == skill_id), None) if user else None
+    if not skill:
+        raise HTTPException(status_code=404, detail="Skill not found for this user")
+    key = {"user_id": user_id, "skill_id": skill_id, "endorser_id": current_user.id}
+    existing = db.get(Endorsement, key)
+    if existing:
+        db.delete(existing)
     else:
-        users = db.query(UserModel).all()
-    
-    # Filter out current user
-    filtered_users = [user for user in users if user.id != current_user.id]
-    
-    return [user_out(user) for user in filtered_users]
+        db.add(Endorsement(**key))
+        notify(db, [user_id], current_user, f"{current_user.name} endorsed your {skill.name} skill", "/profile.html")
+    db.commit()
+    count = db.query(Endorsement).filter(Endorsement.user_id == user_id, Endorsement.skill_id == skill_id).count()
+    return {"endorsed": not existing, "endorsements": count}

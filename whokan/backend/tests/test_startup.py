@@ -52,6 +52,32 @@ def test_production_start_migrates_and_adds_no_example_users(empty_db, before):
         assert c.execute(text("SELECT count(*) FROM app_users")).scalar() == 0
 
 
+def test_replicas_can_start_together(empty_db):
+    env = {**os.environ, "ENVIRONMENT": "production", "DATABASE_URL": empty_db.url.render_as_string(hide_password=False)}
+    replicas = [subprocess.Popen([sys.executable, "-c", START], env=env) for _ in range(3)]
+    assert [r.wait() for r in replicas] == [0, 0, 0]
+
+
+def test_upgrading_merges_spellings_of_a_skill(empty_db):
+    run(empty_db, "-m", "alembic", "upgrade", "0002")
+    ids = [f"00000000-0000-0000-0000-00000000000{n}" for n in range(6)]
+    ann, bob, nodejs, node_js, nodedot, cpp = ids
+    with empty_db.begin() as c:
+        for i, email in ((ann, "a"), (bob, "b")):
+            c.execute(text("INSERT INTO app_users (id, email, name, hashed_password) VALUES (:i, :e, :e, '')"), {"i": i, "e": email})
+        for i, name in ((nodejs, "NodeJS"), (node_js, "node js"), (nodedot, "Node.js"), (cpp, "C++")):
+            c.execute(text("INSERT INTO skills (id, name) VALUES (:i, :n)"), {"i": i, "n": name})
+        for user, skill in ((ann, nodedot), (bob, nodedot), (ann, nodejs), (bob, cpp)):
+            c.execute(text("INSERT INTO user_skills VALUES (:u, :s)"), {"u": user, "s": skill})
+        c.execute(text("INSERT INTO forum_posts (id, skill_id, author_id, title, body) VALUES (:i, :s, :a, 't', 'b')"),
+                  {"i": ann, "s": node_js, "a": ann})
+    run(empty_db, "-m", "alembic", "upgrade", "head")
+    with empty_db.connect() as c:
+        assert c.execute(text("SELECT name, key FROM skills ORDER BY name")).all() == [("C++", "c++"), ("Node.js", "nodejs")]
+        assert c.execute(text("SELECT count(*) FROM user_skills")).scalar() == 3
+        assert str(c.execute(text("SELECT skill_id FROM forum_posts")).scalar()) == nodedot
+
+
 def test_migrations_match_the_models(empty_db):
     run(empty_db, "-m", "alembic", "upgrade", "head")
     run(empty_db, "-c", "from sqlalchemy import inspect; from app.db.database import engine; "

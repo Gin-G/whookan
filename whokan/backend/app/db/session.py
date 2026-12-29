@@ -1,9 +1,11 @@
 import logging
-from typing import Optional, List
+from typing import Optional
 from sqlalchemy.orm import Session
-from sqlalchemy import and_
+from sqlalchemy import literal, or_, select, tuple_
+from sqlalchemy.exc import IntegrityError
 from app.db.database import SessionLocal
-from app.db.models import ChatMessage, ForumPost, HelpRequest, PostComment, PostVote, Skill, User
+from app.db.models import (
+    ChatMessage, Endorsement, ForumPost, HelpRequest, PostComment, PostVote, Skill, User, user_skills)
 from app.core.security import get_password_hash
 
 log = logging.getLogger("whokan.db")
@@ -26,31 +28,42 @@ def get_skill_by_id(db: Session, skill_id: str) -> Optional[Skill]:
     """
     return db.query(Skill).filter(Skill.id == skill_id).first()
 
-def get_skill_by_name(db: Session, skill_name: str) -> Optional[Skill]:
+def skill_key(name: str) -> str:
     """
-    Retrieve a skill by name
+    What makes two spellings the same skill: "Node.js", "NodeJS" and "node js"
+    are one, "C", "C++" and "C#" are three
     """
-    return db.query(Skill).filter(Skill.name == skill_name).first()
+    return "".join(c for c in name.lower() if c.isalnum() or c in "+#") or name.lower()
 
 def get_or_create_skill(db: Session, skill_name: str) -> Skill:
     """
-    Get existing skill or create new one
+    Get the skill with this name, however it is spelled, or create it
     """
-    skill = get_skill_by_name(db, skill_name)
+    key = skill_key(skill_name)
+    skill = db.query(Skill).filter(Skill.key == key).first()
     if not skill:
-        skill = Skill(name=skill_name)
+        skill = Skill(name=skill_name, key=key)
         db.add(skill)
-        db.commit()
+        try:
+            db.commit()
+        except IntegrityError:  # someone else just added it
+            db.rollback()
+            return db.query(Skill).filter(Skill.key == key).one()
         db.refresh(skill)
     return skill
 
-def get_users_by_skill(db: Session, skill_term: str) -> List[User]:
+def find_users(db: Session, skill_term: Optional[str] = None):
     """
-    Find users who have skills matching the search term
+    Query for active users, optionally only those with a matching skill
     """
-    return db.query(User).join(User.skills).filter(
-        Skill.name.ilike(f"%{skill_term}%")
-    ).distinct().all()
+    users = db.query(User).filter(User.is_active)
+    if skill_term:
+        key = skill_key(skill_term)
+        matches = Skill.name.icontains(skill_term, autoescape=True)
+        if any(c.isalnum() for c in key):
+            matches = or_(matches, Skill.key.contains(key, autoescape=True))
+        users = users.filter(User.skills.any(matches))
+    return users.order_by(User.helped_count.desc(), User.name, User.id)
 
 def create_user(db: Session, email: str, name: str, password: str, title: str = None, company: str = None) -> User:
     """
@@ -94,6 +107,26 @@ def delete_user(db: Session, user: User) -> None:
             for model in (HelpRequest, ForumPost, ChatMessage))
         if not used:
             db.delete(skill)
+    db.commit()
+
+def merge_skills(db: Session, old_id, new_id) -> None:
+    """
+    Move everyone and everything from one skill to another, and delete it
+    """
+    mine = {"synchronize_session": False}
+    have_new = select(user_skills.c.user_id).where(user_skills.c.skill_id == new_id)
+    db.execute(user_skills.insert().from_select(["user_id", "skill_id"], select(
+        user_skills.c.user_id, literal(new_id, user_skills.c.skill_id.type)
+    ).where(user_skills.c.skill_id == old_id, user_skills.c.user_id.not_in(have_new))))
+    kept = select(Endorsement.user_id, Endorsement.endorser_id).where(Endorsement.skill_id == new_id)
+    db.query(Endorsement).filter(
+        Endorsement.skill_id == old_id,
+        tuple_(Endorsement.user_id, Endorsement.endorser_id).not_in(kept),
+    ).update({"skill_id": new_id}, **mine)
+    db.execute(user_skills.delete().where(user_skills.c.skill_id == old_id))  # and leftover endorsements
+    for model in (HelpRequest, ForumPost, ChatMessage):
+        db.query(model).filter(model.skill_id == old_id).update({"skill_id": new_id}, **mine)
+    db.query(Skill).filter(Skill.id == old_id).delete(**mine)
     db.commit()
 
 def add_skill_to_user(db: Session, user: User, skill_name: str):

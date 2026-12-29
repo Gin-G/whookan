@@ -25,6 +25,11 @@ class Settings(BaseSettings):
     # CORS
     BACKEND_CORS_ORIGINS: List[str] = []
     
+    # Rate limits. Name the header holding the visitor's address when a proxy
+    # that always sets it is in front (Cloudflare: CF-Connecting-IP).
+    RATE_LIMITS: bool = True
+    CLIENT_IP_HEADER: str = ""
+    
     # Environment-specific defaults
     ENVIRONMENT: str = os.getenv("ENVIRONMENT", "development")
     LOG_LEVEL: str = os.getenv("LOG_LEVEL", "info")

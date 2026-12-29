@@ -6,17 +6,21 @@ import json
 import os
 
 import jwt
-from fastapi import APIRouter, Depends, Query, WebSocket, WebSocketDisconnect
+import redis.asyncio as aioredis
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
+from app.core.ratelimit import allow
 from app.core.security import ALGORITHM
 from app.db.database import SessionLocal
 from app.db.models import ChatMessage, Skill
 from app.db.models import User as UserModel
-from app.db.session import get_user_by_email
-from app.deps import get_current_user, get_db
-from app.schemas.chat import ChatHistoryResponse, ChatMessageResponse
+from app.db.session import get_user_by_email, get_user_by_id
+from app.deps import get_current_user, get_db, require_author, require_author_or_admin
+from app.notify import mentioned, notify, skill_page
+from app.schemas.chat import ChatHistoryResponse, ChatMessageEdit, ChatMessageResponse
 
 REDIS_URL = os.environ.get("REDIS_URL", "")
 
@@ -35,8 +39,7 @@ class _ConnectionManager:
         # skill_id (str) → list[WebSocket]
         self._rooms: dict[str, list[WebSocket]] = {}
 
-    async def connect(self, ws: WebSocket, skill_id: str) -> None:
-        await ws.accept()
+    def connect(self, ws: WebSocket, skill_id: str) -> None:
         self._rooms.setdefault(skill_id, []).append(ws)
 
     def disconnect(self, ws: WebSocket, skill_id: str) -> None:
@@ -63,6 +66,7 @@ def _serialize_message(msg: ChatMessage) -> dict:
         "author_name": msg.author.name,
         "content": msg.content,
         "created_at": msg.created_at.isoformat(),
+        "edited_at": msg.edited_at.isoformat() if msg.edited_at else None,
     }
 
 
@@ -73,13 +77,12 @@ def _serialize_message(msg: ChatMessage) -> dict:
 @router.get("/history", response_model=ChatHistoryResponse)
 def get_chat_history(
     skill_id: UUID,
-    offset: int = 0,
+    offset: int = Query(0, ge=0),
     current_user: UserModel = Depends(get_current_user),
     db: Session = Depends(get_db),
 ) -> Any:
     skill = db.query(Skill).filter(Skill.id == skill_id).first()
     if not skill:
-        from fastapi import HTTPException
         raise HTTPException(status_code=404, detail="Skill not found")
 
     messages = (
@@ -97,106 +100,66 @@ def get_chat_history(
 
 
 # ---------------------------------------------------------------------------
+# PUT, DELETE /api/v1/skills/{skill_id}/chat/{message_id}
+# Authors edit their own; authors and admins delete. The room sees it at once.
+# ---------------------------------------------------------------------------
+
+async def _publish(skill_id: UUID, payload: dict) -> None:
+    """Send to everyone in the room, on every replica when Redis is there."""
+    if not REDIS_URL:
+        await manager.broadcast(payload, str(skill_id))
+        return
+    async with aioredis.from_url(REDIS_URL) as r:
+        await r.publish(f"skill:{skill_id}", json.dumps(payload))
+
+
+def _get_message_or_404(skill_id: UUID, message_id: UUID, db: Session) -> ChatMessage:
+    msg = db.query(ChatMessage).filter(
+        ChatMessage.id == message_id, ChatMessage.skill_id == skill_id).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+    return msg
+
+
+@router.put("/{message_id}", response_model=ChatMessageResponse)
+async def edit_message(
+    skill_id: UUID,
+    message_id: UUID,
+    edit: ChatMessageEdit,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> Any:
+    msg = _get_message_or_404(skill_id, message_id, db)
+    require_author(msg, current_user)
+    msg.content, msg.edited_at = edit.content, func.now()
+    db.commit()
+    db.refresh(msg)
+    await _publish(skill_id, {"type": "edited", **_serialize_message(msg)})
+    return _serialize_message(msg)
+
+
+@router.delete("/{message_id}", status_code=204, response_class=Response)
+async def delete_message(
+    skill_id: UUID,
+    message_id: UUID,
+    current_user: UserModel = Depends(get_current_user),
+    db: Session = Depends(get_db),
+) -> None:
+    msg = _get_message_or_404(skill_id, message_id, db)
+    require_author_or_admin(msg, current_user)
+    db.delete(msg)
+    db.commit()
+    await _publish(skill_id, {"type": "deleted", "id": str(message_id)})
+
+
+# ---------------------------------------------------------------------------
 # WS /api/v1/skills/{skill_id}/chat/ws?token=<jwt>
 # ---------------------------------------------------------------------------
 
-async def _ws_local(websocket: WebSocket, skill_id: UUID, skill_id_str: str, user, db) -> None:
-    """Single-replica WebSocket handler using in-memory manager."""
-    await manager.connect(websocket, skill_id_str)
-
-    # Send recent history (most recent 50, oldest first)
-    messages = (
-        db.query(ChatMessage)
-        .filter(ChatMessage.skill_id == skill_id)
-        .order_by(ChatMessage.created_at.desc())
-        .limit(HISTORY_LIMIT)
-        .all()
-    )
-    for msg in reversed(messages):
-        await websocket.send_json({"type": "history", **_serialize_message(msg)})
-
-    try:
-        while True:
-            content = await websocket.receive_text()
-            content = content.strip()
-            if not content or len(content) > MAX_CONTENT_LENGTH:
-                continue
-
-            msg = ChatMessage(
-                id=uuid4(),
-                skill_id=skill_id,
-                author_id=user.id,
-                content=content,
-            )
-            db.add(msg)
-            db.commit()
-            db.refresh(msg)
-
-            payload_out = {"type": "message", **_serialize_message(msg)}
-            await manager.broadcast(payload_out, skill_id_str)
-
-    except WebSocketDisconnect:
-        manager.disconnect(websocket, skill_id_str)
-
-
-async def _ws_with_redis(websocket: WebSocket, skill_id: UUID, skill_id_str: str, user, db) -> None:
-    """Multi-replica WebSocket handler using Redis pub/sub for cross-pod broadcast."""
-    import redis.asyncio as aioredis
-
-    await websocket.accept()
-
-    # Send recent history (most recent 50, oldest first)
-    messages = (
-        db.query(ChatMessage)
-        .filter(ChatMessage.skill_id == skill_id)
-        .order_by(ChatMessage.created_at.desc())
-        .limit(HISTORY_LIMIT)
-        .all()
-    )
-    for msg in reversed(messages):
-        await websocket.send_json({"type": "history", **_serialize_message(msg)})
-
-    r = aioredis.from_url(REDIS_URL)
-    pubsub = r.pubsub()
-    channel = f"skill:{skill_id_str}"
-    await pubsub.subscribe(channel)
-
-    async def redis_listener() -> None:
-        async for message in pubsub.listen():
-            if message["type"] == "message":
-                try:
-                    await websocket.send_json(json.loads(message["data"]))
-                except Exception:
-                    break
-
-    listener_task = asyncio.create_task(redis_listener())
-
-    try:
-        while True:
-            content = await websocket.receive_text()
-            content = content.strip()
-            if not content or len(content) > MAX_CONTENT_LENGTH:
-                continue
-
-            msg = ChatMessage(
-                id=uuid4(),
-                skill_id=skill_id,
-                author_id=user.id,
-                content=content,
-            )
-            db.add(msg)
-            db.commit()
-            db.refresh(msg)
-
-            payload_out = {"type": "message", **_serialize_message(msg)}
-            await r.publish(channel, json.dumps(payload_out))
-
-    except WebSocketDisconnect:
-        pass
-    finally:
-        listener_task.cancel()
-        await pubsub.unsubscribe(channel)
-        await r.aclose()
+async def _relay_from_redis(pubsub, websocket: WebSocket) -> None:
+    async for message in pubsub.listen():
+        if message["type"] == "message":
+            await websocket.send_json(json.loads(message["data"]))
 
 
 @router.websocket("/ws")
@@ -205,25 +168,69 @@ async def websocket_chat(
     websocket: WebSocket,
     token: str = Query(...),
 ) -> None:
-    # Validate token and resolve user before accepting the connection
-    db = SessionLocal()
-    try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-        user = get_user_by_email(db, payload.get("sub", ""))
-    except Exception:
-        await websocket.close(code=1008)
-        db.close()
-        return
+    room = str(skill_id)
+    with SessionLocal() as db:
+        # Resolve the user and the room before accepting the connection
+        try:
+            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
+            user = get_user_by_email(db, payload.get("sub", ""))
+        except Exception:
+            user = None
+        skill = db.query(Skill).filter(Skill.id == skill_id).first()
+        if not user or not user.is_active or not skill:
+            await websocket.close(code=1008)
+            return
+        user_id = user.id
 
-    if not user:
-        await websocket.close(code=1008)
-        db.close()
-        return
+        await websocket.accept()
+        messages = (
+            db.query(ChatMessage)
+            .filter(ChatMessage.skill_id == skill_id)
+            .order_by(ChatMessage.created_at.desc())
+            .limit(HISTORY_LIMIT)
+            .all()
+        )
+        for msg in reversed(messages):
+            await websocket.send_json({"type": "history", **_serialize_message(msg)})
 
-    skill_id_str = str(skill_id)
+    redis_client = pubsub = relay = None
     if REDIS_URL:
-        await _ws_with_redis(websocket, skill_id, skill_id_str, user, db)
+        redis_client = aioredis.from_url(REDIS_URL)
+        pubsub = redis_client.pubsub()
+        await pubsub.subscribe(f"skill:{room}")
+        relay = asyncio.create_task(_relay_from_redis(pubsub, websocket))
     else:
-        await _ws_local(websocket, skill_id, skill_id_str, user, db)
+        manager.connect(websocket, room)
 
-    db.close()
+    try:
+        while True:
+            content = (await websocket.receive_text()).strip()
+            if not content or len(content) > MAX_CONTENT_LENGTH:
+                continue
+            if not allow("chat", str(user_id), 30, 60):
+                await websocket.send_json({"type": "error", "detail": "You're sending messages too quickly."})
+                continue
+
+            # A session per message, so an idle chat holds no database connection
+            with SessionLocal() as db:
+                user = get_user_by_id(db, user_id)
+                skill = db.query(Skill).filter(Skill.id == skill_id).first()
+                if not user or not user.is_active or not skill:
+                    await websocket.close(code=1008)
+                    return
+                msg = ChatMessage(id=uuid4(), skill_id=skill_id, author_id=user_id, content=content)
+                db.add(msg)
+                notify(db, mentioned(db, content), user,
+                       f"{user.name} mentioned you in the {skill.name} chat", skill_page("chat", skill))
+                db.commit()
+                db.refresh(msg)
+                payload_out = {"type": "message", **_serialize_message(msg)}
+            await _publish(skill_id, payload_out)
+    except WebSocketDisconnect:
+        pass
+    finally:
+        manager.disconnect(websocket, room)
+        if relay:
+            relay.cancel()
+            await pubsub.aclose()
+            await redis_client.aclose()

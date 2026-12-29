@@ -30,15 +30,21 @@ class UserUpdate(BaseModel):
     company: Optional[str] = Field(None, max_length=200)
 
 
+class ProfileSkill(Skill):
+    endorsements: int = 0
+    endorsed: bool = False  # by the person asking
+
+
 class AccountDeletion(BaseModel):
     password: str
 
 
 class UserInDBBase(UserBase):
     id: UUID
-    skills: List[Skill] = []
+    skills: List[ProfileSkill] = []
     helped_count: int = 0
     rank: str = "Newcomer"
+    is_admin: bool = False
 
 
 class UserInDB(UserInDBBase):

@@ -1,5 +1,5 @@
 from pydantic import BaseModel, Field
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
 
@@ -15,6 +15,7 @@ class PostCommentResponse(BaseModel):
     author_name: str
     body: str
     created_at: datetime
+    edited_at: Optional[datetime] = None
 
 
 class ForumPostCreate(BaseModel):
@@ -32,6 +33,7 @@ class ForumPostSummary(BaseModel):
     vote_count: int
     comment_count: int
     created_at: datetime
+    edited_at: Optional[datetime] = None
 
 
 class ForumPostDetail(ForumPostSummary):

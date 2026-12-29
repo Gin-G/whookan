@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.endpoints.users import user_out
 from app.deps import get_current_user, get_db
-from app.db.session import get_or_create_skill, add_skill_to_user
+from app.db.session import add_skill_to_user, skill_key
 from app.db.models import User
 from app.db.models import Skill as SkillModel
 from app.schemas.skill import Skill, SkillCreate, BulkSkillImport
@@ -26,8 +26,7 @@ def create_skill(
     Create new skill
     """
     # Check if user already has this skill
-    existing_skill_names = [skill.name.lower() for skill in current_user.skills]
-    if skill_in.name.lower() in existing_skill_names:
+    if skill_key(skill_in.name) in [skill.key for skill in current_user.skills]:
         raise HTTPException(
             status_code=400,
             detail="Skill already exists for this user",
@@ -59,21 +58,8 @@ def create_skills_bulk(
         # Split by newline and trim whitespace
         skill_names = [s.strip() for s in bulk_import.skills.split("\n") if s.strip()]
     
-    # Deduplicate skill names (case insensitive)
-    unique_skill_names = []
+    # Other spellings of a skill the user has are skipped
     for skill_name in skill_names:
-        if skill_name.lower() not in [s.lower() for s in unique_skill_names]:
-            unique_skill_names.append(skill_name)
-    
-    # Check for skills that user already has
-    existing_skill_names = [skill.name.lower() for skill in current_user.skills]
-    
-    # Add new skills
-    for skill_name in unique_skill_names:
-        # Skip if user already has this skill
-        if skill_name.lower() in existing_skill_names:
-            continue
-            
         add_skill_to_user(db, current_user, skill_name)
     
     # Refresh user to get updated skills

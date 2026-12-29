@@ -1,4 +1,5 @@
-from sqlalchemy import Column, String, Integer, Text, DateTime, ForeignKey, Table
+from sqlalchemy import (
+    Boolean, Column, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Table, Text, false, true)
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import relationship
@@ -25,6 +26,8 @@ class User(Base):
     company = Column(String)
     hashed_password = Column(String, nullable=False)
     helped_count = Column(Integer, default=0)
+    is_admin = Column(Boolean, nullable=False, default=False, server_default=false())
+    is_active = Column(Boolean, nullable=False, default=True, server_default=true())
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
     
@@ -38,10 +41,35 @@ class Skill(Base):
     
     id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
     name = Column(String, unique=True, nullable=False, index=True)
+    key = Column(String, unique=True, nullable=False, index=True)  # see skill_key()
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     
     # Relationships
     users = relationship("User", secondary=user_skills, back_populates="skills")
+
+class Endorsement(Base):
+    """A colleague vouching for a skill on someone's profile."""
+    __tablename__ = "endorsements"
+    __table_args__ = (ForeignKeyConstraint(
+        ["user_id", "skill_id"], ["user_skills.user_id", "user_skills.skill_id"], ondelete="CASCADE"),)
+
+    user_id = Column(UUID(as_uuid=True), primary_key=True)
+    skill_id = Column(UUID(as_uuid=True), primary_key=True)
+    endorser_id = Column(UUID(as_uuid=True), ForeignKey("app_users.id", ondelete="CASCADE"), primary_key=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class Notification(Base):
+    __tablename__ = "notifications"
+    __table_args__ = (Index("ix_notifications_user_id_created_at", "user_id", "created_at"),)
+
+    id = Column(UUID(as_uuid=True), primary_key=True, default=uuid.uuid4)
+    user_id = Column(UUID(as_uuid=True), ForeignKey("app_users.id", ondelete="CASCADE"), nullable=False)
+    text = Column(String, nullable=False)
+    link = Column(String, nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+    read_at = Column(DateTime(timezone=True))
+
 
 class HelpRequest(Base):
     __tablename__ = "help_requests"
@@ -77,6 +105,7 @@ class ForumPost(Base):
     body = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
+    edited_at = Column(DateTime(timezone=True))
 
     skill = relationship("Skill")
     author = relationship("User")
@@ -92,6 +121,7 @@ class PostComment(Base):
     author_id = Column(UUID(as_uuid=True), ForeignKey("app_users.id"), nullable=False)
     body = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    edited_at = Column(DateTime(timezone=True))
 
     post = relationship("ForumPost", back_populates="comments")
     author = relationship("User")
@@ -119,6 +149,7 @@ class ChatMessage(Base):
     author_id = Column(UUID(as_uuid=True), ForeignKey("app_users.id"), nullable=False)
     content = Column(Text, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
+    edited_at = Column(DateTime(timezone=True))
 
     skill = relationship("Skill")
     author = relationship("User")

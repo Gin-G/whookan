@@ -40,4 +40,22 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     user = get_user_by_email(db=db, email=token_data.sub)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="This account has been suspended")
     return user
+
+
+def get_admin(user=Depends(get_current_user)):
+    if not user.is_admin:
+        raise HTTPException(status_code=403, detail="Only admins can do this")
+    return user
+
+
+def require_author(item, user) -> None:
+    if item.author_id != user.id:
+        raise HTTPException(status_code=403, detail="You can only edit what you wrote")
+
+
+def require_author_or_admin(item, user) -> None:
+    if item.author_id != user.id and not user.is_admin:
+        raise HTTPException(status_code=403, detail="You can only delete what you wrote")

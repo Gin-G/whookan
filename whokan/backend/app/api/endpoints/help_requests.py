@@ -11,13 +11,15 @@ credits the helper, so nobody can raise their own helped_count.
 from typing import Any, List
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
+from app.core.ratelimit import per_user
 from app.deps import get_current_user, get_db
 from app.db.models import HelpRequest as HelpRequestModel, User
 from app.db.session import get_skill_by_id, get_user_by_id
+from app.notify import DASHBOARD, notify
 from app.schemas.help_request import HelpRequest, HelpRequestCreate
 
 router = APIRouter()
@@ -70,7 +72,7 @@ def _save(db: Session, help_request: HelpRequestModel) -> dict:
     return _serialize_request(help_request)
 
 
-@router.post("", response_model=HelpRequest)
+@router.post("", response_model=HelpRequest, dependencies=[per_user("help-request", 20, 3600)])
 def create_help_request(
     help_request_in: HelpRequestCreate,
     current_user: User = Depends(get_current_user),
@@ -84,7 +86,8 @@ def create_help_request(
     addressed_to_id = help_request_in.addressed_to_id
     if addressed_to_id == current_user.id:
         raise HTTPException(status_code=400, detail="You can't ask yourself for help")
-    if addressed_to_id and not get_user_by_id(db, addressed_to_id):
+    addressee = get_user_by_id(db, addressed_to_id) if addressed_to_id else None
+    if addressed_to_id and not (addressee and addressee.is_active):
         raise HTTPException(status_code=404, detail="Colleague not found")
 
     help_request = HelpRequestModel(
@@ -96,11 +99,15 @@ def create_help_request(
         status="open",
     )
     db.add(help_request)
+    if addressed_to_id:
+        notify(db, [addressed_to_id], current_user, f"{current_user.name} asked for your help", DASHBOARD)
     return _save(db, help_request)
 
 
 @router.get("", response_model=List[HelpRequest])
 def read_help_requests(
+    limit: int = Query(50, ge=1, le=100),
+    offset: int = Query(0, ge=0),
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ) -> Any:
@@ -113,7 +120,8 @@ def read_help_requests(
         HelpRequestModel.requester_id != current_user.id,
         or_(HelpRequestModel.addressed_to_id.is_(None),
             HelpRequestModel.addressed_to_id == current_user.id),
-    ).order_by(HelpRequestModel.addressed_to_id.is_(None), HelpRequestModel.created_at.desc()).all()
+    ).order_by(HelpRequestModel.addressed_to_id.is_(None), HelpRequestModel.created_at.desc(),
+               HelpRequestModel.id).offset(offset).limit(limit).all()
 
     return [_serialize_request(r) for r in help_requests]
 
@@ -150,6 +158,7 @@ def offer_help(
     _require_status(help_request, "open")
     help_request.helper_id = current_user.id
     help_request.status = "in_progress"
+    notify(db, [help_request.requester_id], current_user, f"{current_user.name} offered to help you with {help_request.skill.name}", DASHBOARD)
     return _save(db, help_request)
 
 
@@ -168,6 +177,7 @@ def withdraw_offer(
     _require_status(help_request, "in_progress")
     help_request.helper_id = None
     help_request.status = "open"
+    notify(db, [help_request.requester_id], current_user, f"{current_user.name} can't help you after all. Your request is open again.", DASHBOARD)
     return _save(db, help_request)
 
 
@@ -184,6 +194,7 @@ def cancel_help_request(
     _require_requester(help_request, current_user)
     _require_status(help_request, "open", "in_progress")
     help_request.status = "cancelled"
+    notify(db, [help_request.helper_id], current_user, f"{current_user.name} cancelled the request you were helping with", DASHBOARD)
     return _save(db, help_request)
 
 
@@ -200,6 +211,7 @@ def confirm_help(
     _require_requester(help_request, current_user)
     _require_status(help_request, "in_progress")
     help_request.status = "completed"
+    notify(db, [help_request.helper_id], current_user, f"{current_user.name} confirmed that you helped. Thank you!", DASHBOARD)
     db.query(User).filter(User.id == help_request.helper_id).update(
         {User.helped_count: User.helped_count + 1})
     return _save(db, help_request)

@@ -1,7 +1,7 @@
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, inspect
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 
 from alembic import context
 
@@ -53,6 +53,8 @@ def run_migrations_online() -> None:
         )
 
         with context.begin_transaction():
+            # Replicas start together: one migrates, the others wait for it.
+            connection.execute(text("SELECT pg_advisory_xact_lock(863201)"))
             context.run_migrations()
 
 
