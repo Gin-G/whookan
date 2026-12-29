@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.core.ratelimit import per_user
 from app.deps import get_current_user, get_db
 from app.db.models import HelpRequest as HelpRequestModel, User
-from app.db.session import get_skill_by_id, get_user_by_id
+from app.db.session import get_or_create_skill, get_skill_by_id, get_user_by_id
 from app.notify import DASHBOARD, notify
 from app.schemas.help_request import HelpRequest, HelpRequestCreate
 
@@ -81,20 +81,24 @@ def create_help_request(
     """
     Ask for help, from one colleague (addressed_to_id) or from anyone
     """
-    if not get_skill_by_id(db, help_request_in.skill_id):
-        raise HTTPException(status_code=404, detail="Skill not found")
     addressed_to_id = help_request_in.addressed_to_id
     if addressed_to_id == current_user.id:
         raise HTTPException(status_code=400, detail="You can't ask yourself for help")
     addressee = get_user_by_id(db, addressed_to_id) if addressed_to_id else None
     if addressed_to_id and not (addressee and addressee.is_active):
         raise HTTPException(status_code=404, detail="Colleague not found")
+    if help_request_in.skill_id:
+        skill = get_skill_by_id(db, help_request_in.skill_id)
+        if not skill:
+            raise HTTPException(status_code=404, detail="Skill not found")
+    else:
+        skill = get_or_create_skill(db, help_request_in.skill_name)
 
     help_request = HelpRequestModel(
         id=uuid4(),
         requester_id=current_user.id,
         addressed_to_id=addressed_to_id,
-        skill_id=help_request_in.skill_id,
+        skill_id=skill.id,
         description=help_request_in.description,
         status="open",
     )

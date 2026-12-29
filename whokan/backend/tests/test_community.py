@@ -221,6 +221,17 @@ def test_admins_can_delete_what_the_content_list_shows(client, auth_headers, adm
     assert client.get(f"{API}/admin/content", headers=admin_headers).json() == []
 
 
+def test_anyone_can_be_asked_by_skill_name(client, auth_headers, second_auth_headers, python_skill):
+    def ask(**fields):
+        return client.post(f"{API}/help-requests", json={"description": "x", **fields}, headers=second_auth_headers)
+    assert ask(skill_name="python").json()["skill_id"] == python_skill
+    assert ask(skill_name=" Welding ").json()["skill_name"] == "Welding"
+    for nothing in ({}, {"skill_name": "  "}):
+        assert ask(**nothing).status_code == 422
+    seen = client.get(f"{API}/help-requests", headers=auth_headers).json()
+    assert {r["skill_name"] for r in seen} == {"Python", "Welding"}
+
+
 # --- paging and limits ------------------------------------------------------
 
 def test_lists_come_in_pages(client, auth_headers, second_auth_headers, admin_headers, python_skill):

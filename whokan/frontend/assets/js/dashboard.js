@@ -25,6 +25,10 @@ async function initDashboard() {
         // Fetch and render help requests
         document.getElementById('my-requests-section').addEventListener('click', handleRequestAction);
         document.getElementById('help-requests-list').addEventListener('click', handleRequestAction);
+        document.getElementById('more-help-requests').addEventListener('click', async () => {
+            requestsShown += REQUESTS_PAGE;
+            await refreshHelpRequests(currentUser);
+        });
         await refreshHelpRequests(currentUser);
     } catch (error) {
         console.error('Error initializing dashboard:', error);
@@ -59,6 +63,7 @@ function renderDashboardSkills(skills) {
         skillElement.className = 'bg-blue-100 px-3 py-1 rounded-full flex items-center mb-2 mr-2 inline-flex gap-1';
         skillElement.innerHTML = `
             <span class="text-blue-800 text-sm">${escapeHtml(skill.name)}</span>
+            ${skill.endorsements ? `<span class="text-xs text-blue-800" title="Endorsed by ${skill.endorsements}">👍 ${skill.endorsements}</span>` : ''}
             <a href="${forumUrl}" title="Forum" class="ml-1 text-blue-500 hover:text-blue-700 text-xs">📋</a>
             <a href="${chatUrl}" title="Chat" class="text-blue-500 hover:text-blue-700 text-xs">💬</a>
         `;
@@ -111,6 +116,20 @@ function renderRequest(request, currentUser) {
     return item;
 }
 
+const REQUESTS_PAGE = 20;
+let requestsShown = REQUESTS_PAGE;
+
+// Every open request up to the number shown, a page at a time
+async function loadOpenRequests() {
+    const requests = [];
+    while (requests.length < requestsShown) {
+        const page = await api.getHelpRequests(REQUESTS_PAGE, requests.length);
+        requests.push(...page);
+        if (page.length < REQUESTS_PAGE) break;
+    }
+    return requests;
+}
+
 // Load both lists of help requests
 async function refreshHelpRequests(currentUser) {
     const list = document.getElementById('help-requests-list');
@@ -119,9 +138,10 @@ async function refreshHelpRequests(currentUser) {
     const mySection = document.getElementById('my-requests-section');
 
     try {
-        const [requests, mine] = await Promise.all([api.getHelpRequests(), api.getMyHelpRequests()]);
+        const [requests, mine] = await Promise.all([loadOpenRequests(), api.getMyHelpRequests()]);
         list.replaceChildren(...requests.map(request => renderRequest(request, currentUser)));
         none.classList.toggle('hidden', requests.length > 0);
+        document.getElementById('more-help-requests').classList.toggle('hidden', requests.length < requestsShown);
         document.getElementById('my-requests-list')
             .replaceChildren(...mine.map(request => renderRequest(request, currentUser)));
         mySection.classList.toggle('hidden', mine.length === 0);

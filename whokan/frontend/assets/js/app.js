@@ -71,31 +71,136 @@ function formatDate(dateString) {
     return date.toLocaleString();
 }
 
-// Include HTML components
-function includeHTML() {
-    const includes = document.getElementsByTagName('include');
-    
-    Array.from(includes).forEach(async include => {
-        const file = include.getAttribute('src');
+// "edited" after a date, when it was
+function editedMark(item) {
+    return item.edited_at ? ' · edited' : '';
+}
+
+// Edit and delete buttons for something the current user may change
+function ownerButtons(item) {
+    const me = getCurrentUser();
+    if (!me) return '';
+    const mine = item.author_id === me.id;
+    const style = 'text-xs text-gray-500 hover:text-indigo-700 hover:underline';
+    return (mine ? `<button type="button" data-action="edit" class="${style}">Edit</button>` : '')
+        + (mine || me.is_admin ? `<button type="button" data-action="delete" class="${style}">Delete</button>` : '');
+}
+
+// Swap a paragraph for a text box until the change is saved or cancelled
+function editInPlace(paragraph, text, maxLength, save) {
+    if (paragraph.nextElementSibling?.matches('form.edit-in-place')) return;
+    const form = document.createElement('form');
+    form.className = 'edit-in-place mt-1';
+    form.innerHTML = `
+        <textarea rows="2" required maxlength="${maxLength}" aria-label="Edit" class="block w-full p-2 text-sm border border-gray-300 rounded-md"></textarea>
+        <div class="mt-1 flex gap-3 text-xs">
+            <button type="submit" class="font-medium text-indigo-600 hover:underline">Save</button>
+            <button type="button" class="text-gray-500 hover:underline">Cancel</button>
+        </div>
+    `;
+    const box = form.querySelector('textarea');
+    box.value = text;
+    const close = () => { form.remove(); paragraph.classList.remove('hidden'); };
+    form.querySelector('button[type=button]').addEventListener('click', close);
+    form.addEventListener('submit', async event => {
+        event.preventDefault();
+        if (!box.value.trim()) return;
         try {
-            const response = await fetch(file);
-            if (response.ok) {
-                const html = await response.text();
-                include.insertAdjacentHTML('afterend', html);
-            } else {
-                include.insertAdjacentHTML('afterend', `Error loading ${file}`);
-            }
+            await save(box.value.trim());
+            close();
         } catch (error) {
-            include.insertAdjacentHTML('afterend', `Error: ${error.message}`);
+            showError(error.message);
+        }
+    });
+    paragraph.classList.add('hidden');
+    paragraph.after(form);
+    box.focus();
+}
+
+// Include HTML components
+async function includeHTML() {
+    await Promise.all(Array.from(document.getElementsByTagName('include')).map(async include => {
+        try {
+            const response = await fetch(include.getAttribute('src'));
+            if (!response.ok) throw new Error(`status ${response.status}`);
+            include.insertAdjacentHTML('afterend', await response.text());
+        } catch (error) {
+            console.error('Error loading a component:', error);
         } finally {
             include.remove();
         }
+    }));
+}
+
+// Set up the navigation bar, once it is on the page
+function initNavbar() {
+    const page = window.location.pathname.split('/').pop().replace('.html', '');
+    document.querySelectorAll('.nav-link').forEach(link => {
+        const current = link.dataset.page === page;
+        link.classList.toggle('nav-current', current);
+        if (current) link.setAttribute('aria-current', 'page');
     });
+    document.querySelectorAll('.logout-button').forEach(button => button.addEventListener('click', logout));
+
+    const bell = document.getElementById('notifications-button');
+    if (!bell || !isAuthenticated()) return;
+    const panel = document.getElementById('notifications-panel');
+    bell.addEventListener('click', toggleNotifications);
+    document.addEventListener('click', event => {
+        if (!panel.contains(event.target) && !bell.contains(event.target)) closeNotifications();
+    });
+    document.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeNotifications();
+    });
+    refreshNotifications();
+    setInterval(() => { if (!document.hidden) refreshNotifications(); }, 60000);
+}
+
+async function refreshNotifications() {
+    let news;
+    try {
+        news = await api.getNotifications();
+    } catch (error) {
+        return null;  // The next try may work
+    }
+    const count = document.getElementById('notifications-count');
+    count.textContent = news.unread > 99 ? '99+' : news.unread;
+    count.classList.toggle('hidden', news.unread === 0);
+    document.getElementById('notifications-button')
+        .setAttribute('aria-label', `Notifications, ${news.unread} unread`);
+    return news;
+}
+
+function closeNotifications() {
+    document.getElementById('notifications-panel').classList.add('hidden');
+    document.getElementById('notifications-button').setAttribute('aria-expanded', 'false');
+}
+
+async function toggleNotifications() {
+    const panel = document.getElementById('notifications-panel');
+    if (!panel.classList.contains('hidden')) {
+        closeNotifications();
+        return;
+    }
+    const news = await refreshNotifications();
+    if (!news) return;
+    panel.innerHTML = news.items.map(item => `
+        <a href="${escapeHtml(item.link)}" class="block px-4 py-3 text-sm hover:bg-gray-50 ${item.read_at ? 'text-gray-500' : 'text-gray-900 font-medium'}">
+            ${escapeHtml(item.text)}
+            <span class="block text-xs font-normal text-gray-400">${formatDate(item.created_at)}</span>
+        </a>`).join('') || '<p class="px-4 py-6 text-sm text-center text-gray-500">Nothing yet.</p>';
+    panel.classList.remove('hidden');
+    document.getElementById('notifications-button').setAttribute('aria-expanded', 'true');
+    if (news.unread) {
+        await api.markNotificationsRead();
+        refreshNotifications();
+    }
 }
 
 // Execute when DOM is fully loaded
-document.addEventListener('DOMContentLoaded', () => {
-    includeHTML();
+document.addEventListener('DOMContentLoaded', async () => {
+    await includeHTML();
+    initNavbar();
     
     // Initialize current user if applicable
     if (isAuthenticated()) {
@@ -118,6 +223,7 @@ async function initCurrentUser() {
         userNameElements.forEach(element => {
             element.textContent = currentUser.name;
         });
+        document.querySelectorAll('.admin-link').forEach(link => link.classList.toggle('hidden', !currentUser.is_admin));
         
         // Dispatch event for components that need current user data
         const event = new CustomEvent('userLoaded', { detail: currentUser });

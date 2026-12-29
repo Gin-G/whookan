@@ -6,7 +6,7 @@ metadata:
     app: backend
     group: {{ .Values.app.group }}
 spec:
-  replicas: 1
+  replicas: 2
   selector:
     matchLabels:
       app: backend
@@ -46,6 +46,9 @@ spec:
           value: {{ .Values.environment | default "production" | quote }}
         - name: REDIS_URL
           value: "redis://whokan-redis:6379"
+        # Set by Cloudflare, whose tunnel is the way in; rate limits need it.
+        - name: CLIENT_IP_HEADER
+          value: "CF-Connecting-IP"
         # Lets the smoke test wait for the release it is meant to check.
         - name: APP_VERSION
           value: {{ .Values.backend.image | splitList ":" | last | quote }}

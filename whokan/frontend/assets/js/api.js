@@ -93,7 +93,13 @@ class ApiService {
             
             if (!response.ok) {
                 const errorData = await response.json().catch(() => ({}));
-                throw new Error(errorData.detail || 'API request failed');
+                if (errorData.detail === 'This account has been suspended') {
+                    this.clearToken();
+                    window.location.href = '/login.html';
+                }
+                // Validation errors come as a list
+                const detail = Array.isArray(errorData.detail) ? errorData.detail[0].msg : errorData.detail;
+                throw new Error(detail || 'API request failed');
             }
             
             return response.status === 204 ? null : await response.json();
@@ -188,12 +194,28 @@ class ApiService {
     }
 
     /**
-     * Search users by skill
-     * @param {string} skillTerm - Skill search term
+     * Search users by skill, a page at a time
+     * @param {string} skillTerm - Skill search term; empty finds everyone
      * @returns {Promise} API response with users data
      */
-    async searchUsers(skillTerm) {
-        return this.request(`/users/?skill=${encodeURIComponent(skillTerm)}`);
+    async searchUsers(skillTerm, limit = 50, offset = 0) {
+        return this.request(`/users/?skill=${encodeURIComponent(skillTerm)}&limit=${limit}&offset=${offset}`);
+    }
+
+    /**
+     * Vouch for someone's skill, or take it back
+     * @returns {Promise} endorsed (by the current user) and endorsements (count)
+     */
+    async toggleEndorsement(userId, skillId) {
+        return this.request(`/users/${userId}/skills/${skillId}/endorse`, 'POST');
+    }
+
+    async getNotifications() {
+        return this.request('/notifications');
+    }
+
+    async markNotificationsRead() {
+        return this.request('/notifications/read', 'POST');
     }
 
     /**
@@ -214,11 +236,11 @@ class ApiService {
     }
 
     /**
-     * Get all open help requests
+     * Get open help requests, a page at a time
      * @returns {Promise} API response with requests data
      */
-    async getHelpRequests() {
-        return this.request('/help-requests');
+    async getHelpRequests(limit = 50, offset = 0) {
+        return this.request(`/help-requests?limit=${limit}&offset=${offset}`);
     }
 
     /**
@@ -263,6 +285,22 @@ class ApiService {
         return this.request(`/skills/${skillId}/forum/${postId}/comments`, 'POST', commentData);
     }
 
+    async editForumPost(skillId, postId, postData) {
+        return this.request(`/skills/${skillId}/forum/${postId}`, 'PUT', postData);
+    }
+
+    async deleteForumPost(skillId, postId) {
+        return this.request(`/skills/${skillId}/forum/${postId}`, 'DELETE');
+    }
+
+    async editForumComment(skillId, postId, commentId, commentData) {
+        return this.request(`/skills/${skillId}/forum/${postId}/comments/${commentId}`, 'PUT', commentData);
+    }
+
+    async deleteForumComment(skillId, postId, commentId) {
+        return this.request(`/skills/${skillId}/forum/${postId}/comments/${commentId}`, 'DELETE');
+    }
+
     async voteForumPost(skillId, postId) {
         return this.request(`/skills/${skillId}/forum/${postId}/vote`, 'POST');
     }
@@ -273,6 +311,46 @@ class ApiService {
 
     async getChatHistory(skillId, offset = 0) {
         return this.request(`/skills/${skillId}/chat/history?offset=${offset}`);
+    }
+
+    async editChatMessage(skillId, messageId, content) {
+        return this.request(`/skills/${skillId}/chat/${messageId}`, 'PUT', { content });
+    }
+
+    async deleteChatMessage(skillId, messageId) {
+        return this.request(`/skills/${skillId}/chat/${messageId}`, 'DELETE');
+    }
+
+    // -----------------------------------------------------------------------
+    // Admin
+    // -----------------------------------------------------------------------
+
+    async adminUsers(search, limit = 50, offset = 0) {
+        return this.request(`/admin/users?search=${encodeURIComponent(search)}&limit=${limit}&offset=${offset}`);
+    }
+
+    async adminUpdateUser(userId, changes) {
+        return this.request(`/admin/users/${userId}`, 'PATCH', changes);
+    }
+
+    async adminDeleteUser(userId) {
+        return this.request(`/admin/users/${userId}`, 'DELETE');
+    }
+
+    async adminSkills() {
+        return this.request('/admin/skills');
+    }
+
+    async adminMergeSkill(skillId, into) {
+        return this.request(`/admin/skills/${skillId}/merge`, 'POST', { into });
+    }
+
+    async adminContent() {
+        return this.request('/admin/content');
+    }
+
+    async adminDeleteContent(path) {
+        return this.request(`/skills/${path}`, 'DELETE');
     }
 }
 

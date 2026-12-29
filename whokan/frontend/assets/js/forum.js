@@ -8,6 +8,8 @@ const PAGE_SIZE = 50;
 let currentPostId = null;
 let postsOffset = 0;
 let allPostsLoaded = false;
+let currentPost = null;
+let editingPostId = null;
 
 // ---------------------------------------------------------------------------
 // Boot
@@ -27,12 +29,20 @@ document.addEventListener('DOMContentLoaded', () => {
     const chatUrl = `/chat.html?skill_id=${encodeURIComponent(SKILL_ID)}&skill_name=${encodeURIComponent(SKILL_NAME)}`;
     document.getElementById('chat-link').href = chatUrl;
 
-    loadPosts();
+    // Notifications link straight to a post
+    const linkedPost = params.get('post');
+    if (linkedPost) {
+        document.getElementById('posts-loading').classList.add('hidden');
+        openPostDetail(linkedPost);
+    } else {
+        loadPosts();
+    }
+    // Who may edit what is known once the user is
+    document.addEventListener('userLoaded', () => { if (currentPost) renderPostDetail(currentPost); });
 
     // New post button
-    document.getElementById('new-post-btn').addEventListener('click', () => {
-        document.getElementById('new-post-modal').classList.remove('hidden');
-    });
+    document.getElementById('new-post-btn').addEventListener('click', () => openPostForm());
+    document.getElementById('post-actions').addEventListener('click', handlePostAction);
     document.getElementById('cancel-post-btn').addEventListener('click', () => {
         document.getElementById('new-post-modal').classList.add('hidden');
     });
@@ -85,7 +95,7 @@ function _createPostItem(post) {
             <div class="flex-1 min-w-0">
                 <h3 class="text-sm font-medium text-gray-900 truncate">${escapeHtml(post.title)}</h3>
                 <p class="text-xs text-gray-500 mt-0.5">
-                    by ${escapeHtml(post.author_name)} · ${formatDate(post.created_at)}
+                    by ${escapeHtml(post.author_name)} · ${formatDate(post.created_at)}${editedMark(post)}
                 </p>
                 <p class="text-sm text-gray-600 mt-1 line-clamp-2">${escapeHtml(post.body)}</p>
             </div>
@@ -155,9 +165,11 @@ async function openPostDetail(postId) {
 }
 
 function renderPostDetail(post) {
+    currentPost = post;
+    document.getElementById('post-actions').innerHTML = ownerButtons(post);
     document.getElementById('detail-title').textContent = post.title;
     document.getElementById('detail-meta').textContent =
-        `by ${post.author_name} · ${formatDate(post.created_at)}`;
+        `by ${post.author_name} · ${formatDate(post.created_at)}${editedMark(post)}`;
     document.getElementById('detail-body').textContent = post.body;
 
     const voteBtn = document.getElementById('vote-btn');
@@ -180,16 +192,19 @@ function renderComments(comments, count) {
         li.innerHTML = `
             <div class="flex items-center gap-2 text-xs text-gray-500 mb-1">
                 <span class="font-medium text-gray-700">${escapeHtml(comment.author_name)}</span>
-                <span>${formatDate(comment.created_at)}</span>
+                <span>${formatDate(comment.created_at)}${editedMark(comment)}</span>
+                ${ownerButtons(comment)}
             </div>
-            <p class="text-sm text-gray-800">${escapeHtml(comment.body)}</p>
+            <p class="text-sm text-gray-800 whitespace-pre-wrap break-words">${escapeHtml(comment.body)}</p>
         `;
+        li.addEventListener('click', event => handleCommentAction(event, li, comment));
         list.appendChild(li);
     });
 }
 
 function showPostList() {
     currentPostId = null;
+    currentPost = null;
     postsOffset = 0;
     allPostsLoaded = false;
     document.getElementById('post-detail').classList.add('hidden');
@@ -202,6 +217,47 @@ function showPostList() {
 // Create post
 // ---------------------------------------------------------------------------
 
+// The same form writes a new post and edits one
+function openPostForm(post = null) {
+    editingPostId = post ? post.id : null;
+    document.getElementById('post-form-heading').textContent = post ? 'Edit Post' : 'Create New Post';
+    document.getElementById('submit-post-btn').textContent = post ? 'Save' : 'Post';
+    document.getElementById('post-title').value = post ? post.title : '';
+    document.getElementById('post-body').value = post ? post.body : '';
+    document.getElementById('new-post-modal').classList.remove('hidden');
+    document.getElementById('post-title').focus();
+}
+
+async function handlePostAction(event) {
+    const action = event.target.dataset.action;
+    if (action === 'edit') openPostForm(currentPost);
+    if (action !== 'delete' || !confirm('Delete this post and its comments?')) return;
+    try {
+        await api.deleteForumPost(SKILL_ID, currentPostId);
+        showPostList();
+    } catch (err) {
+        showError(err.message || 'Failed to delete the post.');
+    }
+}
+
+async function handleCommentAction(event, li, comment) {
+    const action = event.target.dataset.action;
+    const reload = async () => renderPostDetail(await api.getForumPost(SKILL_ID, currentPostId));
+    if (action === 'edit') {
+        editInPlace(li.querySelector('p'), comment.body, 2000, async body => {
+            await api.editForumComment(SKILL_ID, currentPostId, comment.id, { body });
+            await reload();
+        });
+    }
+    if (action !== 'delete' || !confirm('Delete this comment?')) return;
+    try {
+        await api.deleteForumComment(SKILL_ID, currentPostId, comment.id);
+        await reload();
+    } catch (err) {
+        showError(err.message || 'Failed to delete the comment.');
+    }
+}
+
 async function handleCreatePost(event) {
     event.preventDefault();
     const title = document.getElementById('post-title').value.trim();
@@ -210,11 +266,13 @@ async function handleCreatePost(event) {
     btn.disabled = true;
 
     try {
-        await api.createForumPost(SKILL_ID, { title, body });
+        if (editingPostId) {
+            renderPostDetail(await api.editForumPost(SKILL_ID, editingPostId, { title, body }));
+        } else {
+            await api.createForumPost(SKILL_ID, { title, body });
+            showPostList();
+        }
         document.getElementById('new-post-modal').classList.add('hidden');
-        document.getElementById('post-title').value = '';
-        document.getElementById('post-body').value = '';
-        loadPosts();
     } catch (err) {
         showError(err.message || 'Failed to create post.');
     } finally {

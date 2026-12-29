@@ -8,22 +8,27 @@
                     <span class="text-blue-600 text-xl font-bold">WhoKan</span>
                 </div>
                 <div class="hidden sm:ml-6 sm:flex sm:space-x-8">
-                    <a href="dashboard.html" class="nav-link" data-page="dashboard">
-                        Dashboard
-                    </a>
-                    <a href="profile.html" class="nav-link" data-page="profile">
-                        My Profile
-                    </a>
-                    <a href="discover.html" class="nav-link" data-page="discover">
-                        Discover Skills
-                    </a>
+                    <a href="dashboard.html" class="nav-link" data-page="dashboard">Dashboard</a>
+                    <a href="profile.html" class="nav-link" data-page="profile">My Profile</a>
+                    <a href="discover.html" class="nav-link" data-page="discover">Discover Skills</a>
+                    <a href="admin.html" class="admin-link nav-link hidden" data-page="admin">Admin</a>
                 </div>
             </div>
             <div class="flex items-center">
                 <div class="hidden md:flex items-center pr-4 text-sm text-gray-600">
                     Logged in as <span class="current-user-name font-medium ml-1">User</span>
                 </div>
-                <button class="logout-button bg-gray-100 p-2 rounded-md text-gray-400 hover:text-gray-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                <div class="relative mr-2">
+                    <button type="button" id="notifications-button" aria-label="Notifications" aria-expanded="false" aria-controls="notifications-panel"
+                        class="relative bg-gray-100 p-2 rounded-md text-gray-500 hover:text-gray-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 17h5l-1.4-1.4A2 2 0 0118 14.2V11a6 6 0 10-12 0v3.2a2 2 0 01-.6 1.4L4 17h5m6 0v1a3 3 0 11-6 0v-1m6 0H9" />
+                        </svg>
+                        <span id="notifications-count" class="hidden absolute -top-1 -right-1 px-1.5 rounded-full bg-red-600 text-white text-xs font-medium"></span>
+                    </button>
+                    <div id="notifications-panel" class="hidden absolute right-0 z-20 mt-2 w-72 max-h-96 overflow-y-auto bg-white rounded-md shadow-lg border border-gray-200 divide-y divide-gray-100"></div>
+                </div>
+                <button type="button" class="logout-button bg-gray-100 p-2 rounded-md text-gray-400 hover:text-gray-500 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
                     <span class="sr-only">Sign out</span>
                     <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" />
@@ -31,23 +36,11 @@
                 </button>
             </div>
         </div>
+        <div class="sm:hidden flex justify-around pb-2 text-sm">
+            <a href="dashboard.html" class="nav-link" data-page="dashboard">Dashboard</a>
+            <a href="profile.html" class="nav-link" data-page="profile">Profile</a>
+            <a href="discover.html" class="nav-link" data-page="discover">Discover</a>
+            <a href="admin.html" class="admin-link nav-link hidden" data-page="admin">Admin</a>
+        </div>
     </div>
 </nav>
-
-<script>
-    // Highlight the current page in the navigation
-    document.addEventListener('DOMContentLoaded', () => {
-        const currentPage = window.location.pathname.split('/').pop().replace('.html', '');
-        const navLinks = document.querySelectorAll('.nav-link');
-        
-        navLinks.forEach(link => {
-            const page = link.getAttribute('data-page');
-            if (page === currentPage) {
-                link.classList.add('border-indigo-500', 'text-gray-900', 'inline-flex', 'items-center', 'px-1', 'pt-1', 'border-b-2', 'text-sm', 'font-medium');
-                link.classList.remove('border-transparent', 'text-gray-500', 'hover:border-gray-300', 'hover:text-gray-700');
-            } else {
-                link.classList.add('border-transparent', 'text-gray-500', 'hover:border-gray-300', 'hover:text-gray-700', 'inline-flex', 'items-center', 'px-1', 'pt-1', 'border-b-2', 'text-sm', 'font-medium');
-            }
-        });
-    });
-</script>

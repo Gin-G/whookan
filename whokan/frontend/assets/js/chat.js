@@ -6,7 +6,7 @@ const SKILL_NAME = params.get('skill_name') || 'Skill Chat';
 
 const HISTORY_PAGE = 50;
 let ws = null;
-let historyOffset = 0;
+let historyReceived = 0;
 let allHistoryLoaded = false;
 
 // ---------------------------------------------------------------------------
@@ -35,7 +35,9 @@ document.addEventListener('DOMContentLoaded', () => {
         loadEarlierBtn.addEventListener('click', loadEarlierMessages);
     }
 
-    connect();
+    // Who may edit what must be known before messages are drawn
+    if (getCurrentUser()) connect();
+    else document.addEventListener('userLoaded', connect, { once: true });
 });
 
 // ---------------------------------------------------------------------------
@@ -66,7 +68,20 @@ function connect() {
 
     ws.onmessage = (event) => {
         const data = JSON.parse(event.data);
-        appendMessage(data);
+        const shown = document.getElementById(`message-${data.id}`);
+        if (data.type === 'deleted') {
+            if (shown) shown.remove();
+        } else if (data.type === 'edited') {
+            if (shown) shown.replaceWith(_createMessageDiv(data));
+        } else if (data.type === 'error') {
+            showError(data.detail);
+        } else if (!shown) {
+            appendMessage(data);
+            // A full page of history means there may be more
+            if (data.type === 'history' && ++historyReceived === HISTORY_PAGE) {
+                document.getElementById('load-earlier-btn').classList.remove('hidden');
+            }
+        }
     };
 
     ws.onclose = () => {
@@ -99,9 +114,8 @@ function handleSend(event) {
 
 async function loadEarlierMessages() {
     if (allHistoryLoaded) return;
-    historyOffset += HISTORY_PAGE;
     try {
-        const data = await api.getChatHistory(SKILL_ID, historyOffset);
+        const data = await api.getChatHistory(SKILL_ID, document.querySelectorAll('[id^="message-"]').length);
         const msgs = data.messages || [];
         if (msgs.length < HISTORY_PAGE) {
             allHistoryLoaded = true;
@@ -110,7 +124,7 @@ async function loadEarlierMessages() {
         }
         const container = document.getElementById('messages-container');
         const firstChild = container.firstChild;
-        msgs.reverse().forEach(msg => {
+        msgs.filter(msg => !document.getElementById(`message-${msg.id}`)).forEach(msg => {
             const div = _createMessageDiv({ ...msg, type: 'history' });
             container.insertBefore(div, firstChild);
         });
@@ -128,14 +142,32 @@ function _createMessageDiv(data) {
     div.className = data.type === 'history'
         ? 'flex flex-col opacity-70'
         : 'flex flex-col';
+    div.id = `message-${data.id}`;
     div.innerHTML = `
         <div class="flex items-baseline gap-2">
             <span class="text-xs font-semibold text-indigo-700">${escapeHtml(data.author_name)}</span>
-            <span class="text-xs text-gray-400">${formatDate(data.created_at)}</span>
+            <span class="text-xs text-gray-400">${formatDate(data.created_at)}${editedMark(data)}</span>
+            ${ownerButtons(data)}
         </div>
-        <p class="text-sm text-gray-800 mt-0.5">${escapeHtml(data.content)}</p>
+        <p class="text-sm text-gray-800 mt-0.5 break-words">${escapeHtml(data.content)}</p>
     `;
+    div.addEventListener('click', event => handleMessageAction(event, div, data));
     return div;
+}
+
+// The room is told of the change, which updates this page too
+async function handleMessageAction(event, div, data) {
+    const action = event.target.dataset.action;
+    if (action === 'edit') {
+        editInPlace(div.querySelector('p'), data.content, 1000,
+            text => api.editChatMessage(SKILL_ID, data.id, text));
+    }
+    if (action !== 'delete' || !confirm('Delete this message?')) return;
+    try {
+        await api.deleteChatMessage(SKILL_ID, data.id);
+    } catch (err) {
+        showError(err.message || 'Failed to delete the message.');
+    }
 }
 
 function appendMessage(data) {

@@ -1,6 +1,6 @@
 ---
 status: active
-progress: 75
+progress: 87
 ---
 
 # WhoKan
@@ -64,21 +64,21 @@ What's left is moderation, notifications, email (password reset), an admin surfa
 - [x] P0: Delete the fake SECRET_KEY env var from the frontend Deployment
 - [x] P1: Delete the legacy index.html SPA and fix the /index.html vs /login.html redirect split
 - [x] P1: Move rank computation server-side out of assets/js/app.js
-- [ ] P1: Add edit, delete and moderation for forum posts, comments and chat messages
-- [ ] P1: Add in-app notifications for help requests, replies and mentions
-- [ ] P1: Normalise skill names so Node.js, NodeJS and node js are one skill rather than three
-- [ ] P1: Add skill endorsements so claimed skills can be corroborated
-- [ ] P1: Paginate GET /users/ and GET /help-requests
+- [x] P1: Add edit, delete and moderation for forum posts, comments and chat messages
+- [x] P1: Add in-app notifications for help requests, replies and mentions
+- [x] P1: Normalise skill names so Node.js, NodeJS and node js are one skill rather than three
+- [x] P1: Add skill endorsements so claimed skills can be corroborated
+- [x] P1: Paginate GET /users/ and GET /help-requests
 - [ ] P1: Add password reset, email verification and account deletion
-- [ ] P1: Build an admin surface for users, duplicate skills and content moderation
+- [x] P1: Build an admin surface for users, duplicate skills and content moderation
 - [ ] P1: Decide whether WhoKan is single or multi tenant — nothing scopes data by company
 - [x] P2: Add readiness and liveness probes to the backend and frontend Deployments
 - [x] P2: Add resource requests and limits to the backend and frontend Deployments
 - [ ] P2: Configure CNPG backups — one instance today with no backup stanza
 - [x] P2: Build images with COPY from the build context instead of git clone inside the Dockerfile
 - [x] P2: Drop --reload from the production backend uvicorn command
-- [ ] P2: Add rate limiting to registration, login, help requests, forum posts and chat
-- [ ] P2: Run the backend multi-replica to exercise the Redis pub/sub path, or drop that path
+- [x] P2: Add rate limiting to registration, login, help requests, forum posts and chat
+- [x] P2: Run the backend multi-replica to exercise the Redis pub/sub path, or drop that path
 - [ ] P2: Replace print() with structured logging and add metrics
 - [x] P2: Measure and gate test coverage in CI — pytest-cov is installed but never invoked
 - [ ] P2: Add frontend behavioural tests beyond node --check
@@ -99,3 +99,5 @@ What's left is moderation, notifications, email (password reset), an admin surfa
 - [x] P1: Let people delete their account, and have the smoke test delete the one it makes
 - [x] P1: Route /health to the backend, without which the smoke test could never pass
 - [x] P0: Repair the live tables made before Alembic, which stopped anyone adding a skill or asking for help
+- [x] P1: Make the sign-out button work, which did nothing on most pages
+- [x] P1: Let people ask everyone for help with a skill, even one nobody has listed

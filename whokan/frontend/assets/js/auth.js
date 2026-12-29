@@ -95,13 +95,4 @@ document.addEventListener('DOMContentLoaded', () => {
         redirectIfAuthenticated();
         registerForm.addEventListener('submit', handleRegister);
     }
-    
-    // Handle logout buttons
-    const logoutButtons = document.querySelectorAll('.logout-button');
-    logoutButtons.forEach(button => {
-        button.addEventListener('click', (e) => {
-            e.preventDefault();
-            logout();
-        });
-    });
 });

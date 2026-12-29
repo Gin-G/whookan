@@ -1,4 +1,4 @@
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, validator
 from typing import Optional
 from uuid import UUID
 from datetime import datetime
@@ -10,7 +10,16 @@ class HelpRequestBase(BaseModel):
 
 
 class HelpRequestCreate(HelpRequestBase):
+    # Either the ID or the name; a name nobody has listed yet is fine
+    skill_id: Optional[UUID] = None
+    skill_name: str = Field("", max_length=100)
     addressed_to_id: Optional[UUID] = None
+
+    @validator("skill_name", always=True)
+    def skill_is_given(cls, v: str, values: dict) -> str:
+        if not v.strip() and not values.get("skill_id"):
+            raise ValueError("Please name a skill")
+        return v.strip()
 
 
 class HelpRequestInDB(HelpRequestBase):

@@ -20,6 +20,16 @@ Open http://localhost:8080. An empty database gets a few example people; sign in
 
 FastAPI and PostgreSQL behind plain HTML and JavaScript, with Redis carrying chat between backend replicas. The interactive API reference is at http://localhost:8000/docs. Settings are listed in [.env.example](.env.example).
 
+Redis also counts requests for the rate limits. Behind a proxy, set `CLIENT_IP_HEADER` to the header it puts the visitor's address in, or everyone shares one limit.
+
+## Admins
+
+Admins can suspend and delete accounts, merge skills and delete posts. Appoint the first from `whokan/backend` (in Kubernetes, with `kubectl exec` in the backend pod); they can appoint others on the Admin page.
+
+```sh
+python -m app.set_admin someone@example.com
+```
+
 Pushing to `main` runs the tests, builds the images and updates the Helm chart in `whohelm/`, which Argo CD deploys. Database migrations run when the backend starts.
 
 [AGENTS.md](AGENTS.md) covers the layout, tests, deployment and gotchas. [IDEA.md](IDEA.md) has the to-do list.
