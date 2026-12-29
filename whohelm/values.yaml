@@ -4,7 +4,7 @@ app:
   secretKeyPath: whokan
   secretKeyProperty: secret_key_value
 backend:
-  image: docker.io/ncging/whokan-backend:2026-12-29.20.36
+  image: docker.io/ncging/whokan-backend:2026-12-29.21.23
   resources:
     requests:
       cpu: 50m
@@ -13,7 +13,7 @@ backend:
       cpu: "1"
       memory: 512Mi
 frontend:
-  image: docker.io/ncging/whokan-frontend:2026-12-29.20.03
+  image: docker.io/ncging/whokan-frontend:2026-12-29.21.22
   resources:
     requests:
       cpu: 10m
