@@ -76,6 +76,35 @@ def test_upgrading_merges_spellings_of_a_skill(empty_db):
         assert c.execute(text("SELECT name, key FROM skills ORDER BY name")).all() == [("C++", "c++"), ("Node.js", "nodejs")]
         assert c.execute(text("SELECT count(*) FROM user_skills")).scalar() == 3
         assert str(c.execute(text("SELECT skill_id FROM forum_posts")).scalar()) == nodedot
+def test_tables_older_than_alembic_are_repaired(empty_db):
+    run(empty_db, "-m", "alembic", "upgrade", "0002")
+    ids = {"user": "00000000-0000-0000-0000-000000000001", "example": "00000000-0000-0000-0000-000000000002"}
+    with empty_db.begin() as c:
+        # What the live database looked like
+        for statement in (
+            "CREATE TABLE users (id uuid PRIMARY KEY)",
+            "ALTER TABLE user_skills DROP CONSTRAINT user_skills_user_id_fkey",
+            "ALTER TABLE help_requests DROP CONSTRAINT help_requests_requester_id_fkey, "
+            "DROP CONSTRAINT help_requests_helper_id_fkey, DROP COLUMN skill_id, "
+            "ADD COLUMN title varchar NOT NULL, ADD COLUMN skill_needed varchar NOT NULL",
+            "INSERT INTO users VALUES (:user), (:example)",
+            "INSERT INTO app_users (id, email, name, hashed_password) VALUES (:user, 'a', 'a', '')",
+            "INSERT INTO skills (id, name) VALUES (:user, 'Python')",
+            "INSERT INTO user_skills VALUES (:user, :user), (:example, :user)",
+            "ALTER TABLE user_skills ADD CONSTRAINT user_skills_user_id_fkey FOREIGN KEY (user_id) REFERENCES users",
+            "ALTER TABLE help_requests ADD CONSTRAINT help_requests_requester_id_fkey FOREIGN KEY (requester_id) REFERENCES users, "
+            "ADD CONSTRAINT help_requests_helper_id_fkey FOREIGN KEY (helper_id) REFERENCES users",
+        ):
+            c.execute(text(statement), {k: v for k, v in ids.items() if f":{k}" in statement})
+    run(empty_db, "-m", "alembic", "upgrade", "head")
+    with empty_db.connect() as c:
+        assert [str(u) for u in c.execute(text("SELECT user_id FROM user_skills")).scalars()] == [ids["user"]]
+        targets = c.execute(text(
+            "SELECT conrelid::regclass::text, confrelid::regclass::text FROM pg_constraint WHERE contype = 'f' "
+            "AND conrelid IN ('user_skills'::regclass, 'help_requests'::regclass) ORDER BY 1, 2")).all()
+    assert targets == [("help_requests", "app_users")] * 3 + [("help_requests", "skills"),
+                                                             ("user_skills", "app_users"), ("user_skills", "skills")]
+    assert {"title", "skill_needed"}.isdisjoint(columns(empty_db))
 
 
 def test_migrations_match_the_models(empty_db):

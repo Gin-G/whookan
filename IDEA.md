@@ -98,3 +98,4 @@ What's left is moderation, notifications, email (password reset), an admin surfa
 - [x] P0: Stop creating example users with a published password in production
 - [x] P1: Let people delete their account, and have the smoke test delete the one it makes
 - [x] P1: Route /health to the backend, without which the smoke test could never pass
+- [x] P0: Repair the live tables made before Alembic, which stopped anyone adding a skill or asking for help
