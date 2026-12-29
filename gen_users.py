@@ -4,6 +4,7 @@ Script to generate thousands of dummy user accounts for testing
 Creates realistic companies with employees having relevant skills
 """
 
+import os
 import re
 import asyncio
 import aiohttp
@@ -15,7 +16,7 @@ import json
 fake = Faker()
 
 # Configuration
-API_BASE_URL = "https://whokan.nickknows.net/api/v1"
+API_BASE_URL = os.environ.get("WHOKAN_API_URL", "http://localhost:8000/api/v1")
 TOTAL_USERS = 3000
 COMPANIES_COUNT = 50
 CONCURRENT_REQUESTS = 2  # Reduced for better stability

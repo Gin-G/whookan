@@ -18,8 +18,11 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import sessionmaker
 
+from app.core.security import pwd_context
 from app.db.models import Base
 from main import app  # noqa: E402 – imported after env vars are set
+
+pwd_context.update(bcrypt__rounds=4)  # fast hashing, for tests only
 
 _engine = create_engine(os.environ["DATABASE_URL"])
 _SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=_engine)

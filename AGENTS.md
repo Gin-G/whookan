@@ -24,12 +24,10 @@ whokan/frontend/                pages, assets/js (api.js has the {{API_URL}} pla
 whokan/requirements*.txt        shared deps for backend and frontend images; test deps
 tests/smoke_test.py             post-deploy smoke test against the live URL
 whohelm/                        Helm chart
-Dockerfile.backend/.frontend    see the git clone gotcha below
+Dockerfile.backend/.frontend    build from the working tree
 docker-compose.yaml             postgres + backend + frontend
 gen_users.py                    bulk-creates fake users via the API
 dir-str.py                      debug tree printer
-alembic.ini (root)              stray; slated for deletion
-generated_*.json                large generated fixtures; slated for untracking
 ```
 
 ## Setup
@@ -65,7 +63,7 @@ TEST_DATABASE_URL=postgresql://<user>:<pass>@localhost:5432/whokan_test \
 SECRET_KEY=<32+ chars> ENVIRONMENT=test pytest tests/ -v --tb=short
 ```
 
-`conftest.py` sets a default `SECRET_KEY` and maps `TEST_DATABASE_URL` to `DATABASE_URL`. `pytest-cov` is installed but not used.
+`conftest.py` sets a default `SECRET_KEY` and maps `TEST_DATABASE_URL` to `DATABASE_URL`. CI fails under 85% coverage. `test_startup.py` creates and drops its own `whokan_startup` database, so the test user must be allowed to.
 
 Frontend CI only runs `node --check` on `assets/js/*.js` and a non-blocking `html5validator` pass.
 
@@ -73,19 +71,16 @@ Smoke test (hits production by default): `SMOKE_TEST_URL=... python tests/smoke_
 
 ## Run locally
 
-`docker compose up --build` starts Postgres on 5432, the backend on 8000 and the frontend on 8080. Caveats:
-
-- Compose does not set `SECRET_KEY`, so the backend fails Settings validation until you add it.
-- Both images `git clone` GitHub main, so compose runs pushed code, not your working tree. For local iteration, run `uvicorn main:app --reload` from `whokan/backend` with the env above, and serve `whokan/frontend` with `python -m http.server 8080` after replacing `{{API_URL}}`.
+`docker compose up --build` starts Postgres on 5432, the backend on 8000 (reloading from the working tree) and the frontend on 8080. An empty database gets example users (`jane@example.com`, password `password123`). Settings are described in `.env.example`.
 
 ## Deploy
 
-- `backend-build.yaml` triggers on pushes touching `whokan/backend/**`, `whokan/requirements*.txt` or `Dockerfile.backend`. It runs pytest with a Postgres service, then builds and pushes `ncging/whokan-backend:{latest,YYYY-MM-DD.HH.MM}`, `sed`s the tag into `whohelm/values.yaml`, commits and pushes, then runs the smoke test against `https://whokan.nickknows.net` (10-minute timeout for the ArgoCD sync).
+- `backend-build.yaml` triggers on pushes touching `whokan/backend/**`, `whokan/requirements*.txt`, `Dockerfile.backend`, `whohelm/**` or `tests/smoke_test.py`; pull requests run the tests only. It runs pytest with a Postgres service, then builds and pushes `ncging/whokan-backend:{latest,YYYY-MM-DD.HH.MM}`, `sed`s the tag into `whohelm/values.yaml`, commits and pushes, then runs the smoke test against `https://whokan.nickknows.net` (10-minute timeout for the ArgoCD sync).
 - `frontend-build.yaml` does the same for `whokan/frontend/**` and `Dockerfile.frontend`, without tests or a smoke test.
-- ArgoCD syncs `whohelm/`. The Argo Application is not defined in this repo. Chart-only changes don't trigger either workflow.
-- The ingress sends `/api`, `/docs`, `/redoc` and `/openapi.json` to the backend and `/` to the frontend.
+- ArgoCD syncs `whohelm/`. The Argo Application is not defined in this repo.
+- The ingress sends `/health`, `/api`, `/docs`, `/redoc` and `/openapi.json` to the backend and `/` to the frontend.
 - Secrets: ClusterSecretStore `openbao-k8s-backend` (OpenBao KV v2). ExternalSecrets supply `whokan-secret-key` (`SECRET_KEY`) and the CNPG superuser/app-user credentials.
-- Migrations run automatically at backend startup via Alembic.
+- Migrations run automatically at backend startup via Alembic. A database without an `alembic_version` table is taken to be at `0001`.
 
 ## Conventions
 
@@ -95,14 +90,13 @@ Smoke test (hits production by default): `SMOKE_TEST_URL=... python tests/smoke_
 
 ## Gotchas
 
-- `main.py` has a debug exception handler that returns stack traces (P0 to-do).
-- `BACKEND_CORS_ORIGINS` is not set in the backend Deployment, so production falls back to a placeholder origin.
-- `frontend-deployment.yaml` sets a dummy `SECRET_KEY` literal the frontend doesn't use (P0 to-do to delete it).
-- Prod runs uvicorn with `--reload`, and the image has no probes or resource requests/limits.
-- `gen_users.py` posts to the **production** API by default.
+- Put text from users into HTML only through `escapeHtml()` (`assets/js/app.js`): login tokens are in localStorage, so an unescaped name can steal accounts.
+- The help request flow is described at the top of `help_requests.py`. Only the requester may confirm; keep it that way.
+- Versions in `requirements.txt` are pinned on purpose. SQLAlchemy 2.1 changes the default Postgres driver, and uvicorn needs `websockets` for chat (the test client doesn't, so tests can't notice it missing).
+- `BACKEND_CORS_ORIGINS` must be a JSON list.
 - CI build jobs commit to `main`; pull before pushing.
 
 ## Other docs
 
 - [IDEA.md](IDEA.md): status and prioritized to-dos
-- `README`: outdated (describes an in-memory DB and an old layout); do not trust its setup steps
+- [README.md](README.md): overview and setup

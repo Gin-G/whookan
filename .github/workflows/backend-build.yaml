@@ -3,12 +3,16 @@
 name: WhoKan Backend Container Build
 
 on:
+  pull_request:
   push:
+    branches: [main]
     paths:
       - whokan/backend/**
       - whokan/requirements.txt
       - whokan/requirements-test.txt
       - Dockerfile.backend
+      - tests/smoke_test.py
+      - whohelm/**
 
 jobs:
   # -------------------------------------------------------------------------
@@ -57,7 +61,7 @@ jobs:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/whokan_test
           SECRET_KEY: test-secret-key-for-ci-whokan-minimum-32chars!
           ENVIRONMENT: test
-        run: pytest tests/ -v --tb=short --junitxml=test-results.xml
+        run: pytest tests/ -v --tb=short --junitxml=test-results.xml --cov=app --cov=main --cov-report=term-missing --cov-fail-under=85
 
       - name: Upload test results
         if: always()
@@ -73,6 +77,9 @@ jobs:
     name: Build Image & Update Helm
     runs-on: ubuntu-latest
     needs: test
+    if: github.ref == 'refs/heads/main'
+    outputs:
+      version: ${{ steps.date.outputs.date }}
 
     steps:
       - name: Check out the code repository
@@ -133,6 +140,7 @@ jobs:
       - name: Run smoke tests
         env:
           SMOKE_TEST_URL: https://whokan.nickknows.net
+          SMOKE_VERSION: ${{ needs.build-image-update-helm.outputs.version }}
           # Allow up to 10 minutes for ArgoCD to sync + Kubernetes to roll out the new pods
           SMOKE_TIMEOUT: "600"
         run: python tests/smoke_test.py

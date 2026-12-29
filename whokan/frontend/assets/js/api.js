@@ -92,11 +92,11 @@ class ApiService {
             }
             
             if (!response.ok) {
-                const errorData = await response.json();
+                const errorData = await response.json().catch(() => ({}));
                 throw new Error(errorData.detail || 'API request failed');
             }
             
-            return await response.json();
+            return response.status === 204 ? null : await response.json();
         } catch (error) {
             console.error('API Error:', error);
             throw error;
@@ -121,7 +121,7 @@ class ApiService {
         });
         
         if (!response.ok) {
-            const errorData = await response.json();
+            const errorData = await response.json().catch(() => ({}));
             throw new Error(errorData.detail || 'Login failed');
         }
         
@@ -197,6 +197,14 @@ class ApiService {
     }
 
     /**
+     * Delete the current user's account
+     * @param {string} password - Current password, to be sure
+     */
+    async deleteAccount(password) {
+        return this.request('/users/me/delete', 'POST', { password });
+    }
+
+    /**
      * Create a help request
      * @param {Object} requestData - Request data
      * @returns {Promise} API response with request data
@@ -214,12 +222,21 @@ class ApiService {
     }
 
     /**
-     * Confirm help was provided
-     * @param {Object} confirmationData - Confirmation data
-     * @returns {Promise} API response with updated user data
+     * Get unfinished requests the current user made or is helping with
+     * @returns {Promise} API response with requests data
      */
-    async confirmHelp(confirmationData) {
-        return this.request('/help-requests/confirm', 'POST', confirmationData);
+    async getMyHelpRequests() {
+        return this.request('/help-requests/mine');
+    }
+
+    /**
+     * Move a help request along
+     * @param {string} requestId - Help request ID
+     * @param {string} action - offer, withdraw, cancel or confirm
+     * @returns {Promise} API response with the updated request
+     */
+    async updateHelpRequest(requestId, action) {
+        return this.request(`/help-requests/${requestId}/${action}`, 'POST');
     }
 
     // -----------------------------------------------------------------------

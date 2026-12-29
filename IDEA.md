@@ -1,6 +1,6 @@
 ---
 status: active
-progress: 65
+progress: 75
 ---
 
 # WhoKan
@@ -48,22 +48,22 @@ HTML comments are stripped on read, so this block never reaches the board.
 
 Internal skill-discovery platform: people list what they know, search colleagues by skill, ask for help, and build a reputation from help actually given. Each skill carries a forum for durable Q&A and a live chat room for the quick stuff.
 
-Live at https://whokan.nickknows.net — FastAPI + Postgres (CNPG), vanilla JS + Alpine frontend, Helm/ArgoCD GitOps on Kubernetes. Registration, skills, search, help requests, forum and chat all work end to end, covered by 141 backend tests plus post-deploy smoke tests against the live URL.
+Live at https://whokan.nickknows.net — FastAPI + Postgres (CNPG), vanilla JS frontend, Helm/ArgoCD GitOps on Kubernetes. Registration, skills, search, forum and chat work end to end. Help requests go to one colleague or to everyone, and only the person who was helped can credit the helper.
 
-The gaps are the back half of the product loop and production hardening: the help/reputation flow can be gamed by anyone confirming their own help, and a temporary debug handler is still leaking stack traces in production.
+What's left is moderation, notifications, email (password reset), an admin surface, and rate limits and backups for production.
 
 ## Todos
 
-- [ ] P0: Remove the debug exception handler in main.py that returns stack traces to callers
-- [ ] P0: Require the requester, not the helper, to confirm help before helped_count increments
-- [ ] P0: Set helper_id and use the in_progress status when someone offers help
-- [ ] P0: Reject help confirmation on requests already completed or cancelled
-- [ ] P0: Give the requester a way to cancel an open help request
-- [ ] P0: Route help requests to the colleague they were addressed to, or drop the per-person UI
-- [ ] P0: Set BACKEND_CORS_ORIGINS in the backend Deployment — prod falls back to a placeholder
-- [ ] P0: Delete the fake SECRET_KEY env var from the frontend Deployment
-- [ ] P1: Delete the legacy index.html SPA and fix the /index.html vs /login.html redirect split
-- [ ] P1: Move rank computation server-side out of assets/js/app.js
+- [x] P0: Remove the debug exception handler in main.py that returns stack traces to callers
+- [x] P0: Require the requester, not the helper, to confirm help before helped_count increments
+- [x] P0: Set helper_id and use the in_progress status when someone offers help
+- [x] P0: Reject help confirmation on requests already completed or cancelled
+- [x] P0: Give the requester a way to cancel an open help request
+- [x] P0: Route help requests to the colleague they were addressed to, or drop the per-person UI
+- [x] P0: Set BACKEND_CORS_ORIGINS in the backend Deployment — prod falls back to a placeholder
+- [x] P0: Delete the fake SECRET_KEY env var from the frontend Deployment
+- [x] P1: Delete the legacy index.html SPA and fix the /index.html vs /login.html redirect split
+- [x] P1: Move rank computation server-side out of assets/js/app.js
 - [ ] P1: Add edit, delete and moderation for forum posts, comments and chat messages
 - [ ] P1: Add in-app notifications for help requests, replies and mentions
 - [ ] P1: Normalise skill names so Node.js, NodeJS and node js are one skill rather than three
@@ -72,23 +72,29 @@ The gaps are the back half of the product loop and production hardening: the hel
 - [ ] P1: Add password reset, email verification and account deletion
 - [ ] P1: Build an admin surface for users, duplicate skills and content moderation
 - [ ] P1: Decide whether WhoKan is single or multi tenant — nothing scopes data by company
-- [ ] P2: Add readiness and liveness probes to the backend and frontend Deployments
-- [ ] P2: Add resource requests and limits to the backend and frontend Deployments
+- [x] P2: Add readiness and liveness probes to the backend and frontend Deployments
+- [x] P2: Add resource requests and limits to the backend and frontend Deployments
 - [ ] P2: Configure CNPG backups — one instance today with no backup stanza
-- [ ] P2: Build images with COPY from the build context instead of git clone inside the Dockerfile
-- [ ] P2: Drop --reload from the production backend uvicorn command
+- [x] P2: Build images with COPY from the build context instead of git clone inside the Dockerfile
+- [x] P2: Drop --reload from the production backend uvicorn command
 - [ ] P2: Add rate limiting to registration, login, help requests, forum posts and chat
 - [ ] P2: Run the backend multi-replica to exercise the Redis pub/sub path, or drop that path
 - [ ] P2: Replace print() with structured logging and add metrics
-- [ ] P2: Measure and gate test coverage in CI — pytest-cov is installed but never invoked
+- [x] P2: Measure and gate test coverage in CI — pytest-cov is installed but never invoked
 - [ ] P2: Add frontend behavioural tests beyond node --check
-- [ ] P2: Pin floating deps and de-duplicate python-multipart and passlib in requirements.txt
+- [x] P2: Pin floating deps and de-duplicate python-multipart and passlib in requirements.txt
 - [ ] P2: Migrate off pydantic v1 — BaseSettings, @validator and orm_mode are all v1-only
 - [ ] P2: Decide whether helped_count should decay so early users do not hold a permanent lead
 - [ ] P2: Check actual chat usage before investing further in WebSockets and Redis
-- [ ] P3: Rename README to README.md and rewrite it — it documents an in-memory DB and old layout
-- [ ] P3: Delete the stray root alembic.ini — the real one is whokan/backend/alembic.ini
-- [ ] P3: Untrack the 1.8 MB generated_users.json and generated_user_profiles.json fixtures
-- [ ] P3: Add .env.example documenting the required variables
-- [ ] P3: Add a LICENSE file — the README claims MIT and none is present
-- [ ] P3: Widen the backend workflow path filter to cover whohelm/ changes
+- [x] P3: Rename README to README.md and rewrite it — it documents an in-memory DB and old layout
+- [x] P3: Delete the stray root alembic.ini — the real one is whokan/backend/alembic.ini
+- [x] P3: Untrack the 1.8 MB generated_users.json and generated_user_profiles.json fixtures
+- [x] P3: Add .env.example documenting the required variables
+- [x] P3: Add a LICENSE file — the README claims MIT and none is present
+- [x] P3: Widen the backend workflow path filter to cover whohelm/ changes
+- [x] P0: Escape names, skills and request text, which let any user run scripts in a colleague's browser
+- [x] P0: Run new migrations in production, where startup marked them as applied without running them
+- [x] P0: Install a WebSocket library, without which live chat never connected
+- [x] P0: Stop creating example users with a published password in production
+- [x] P1: Let people delete their account, and have the smoke test delete the one it makes
+- [x] P1: Route /health to the backend, without which the smoke test could never pass

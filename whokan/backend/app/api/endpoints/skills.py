@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
+from app.api.endpoints.users import user_out
 from app.deps import get_current_user, get_db
 from app.db.session import get_or_create_skill, add_skill_to_user
 from app.db.models import User
@@ -38,16 +39,7 @@ def create_skill(
     # Refresh user to get updated skills
     db.refresh(current_user)
     
-    # Convert model to dict to match Pydantic schema
-    return {
-        "id": current_user.id,
-        "email": current_user.email,
-        "name": current_user.name,
-        "title": current_user.title,
-        "company": current_user.company,
-        "skills": [{"id": str(skill.id), "name": skill.name} for skill in current_user.skills] if current_user.skills else [],
-        "helped_count": current_user.helped_count
-    }
+    return user_out(current_user)
 
 
 @router.post("/bulk", response_model=UserSchema)
@@ -87,16 +79,7 @@ def create_skills_bulk(
     # Refresh user to get updated skills
     db.refresh(current_user)
     
-    # Convert model to dict to match Pydantic schema
-    return {
-        "id": current_user.id,
-        "email": current_user.email,
-        "name": current_user.name,
-        "title": current_user.title,
-        "company": current_user.company,
-        "skills": [{"id": str(skill.id), "name": skill.name} for skill in current_user.skills] if current_user.skills else [],
-        "helped_count": current_user.helped_count
-    }
+    return user_out(current_user)
 
 
 @router.delete("/{skill_id}", response_model=UserSchema)
@@ -126,13 +109,4 @@ def delete_skill(
     db.commit()
     db.refresh(current_user)
     
-    # Convert model to dict to match Pydantic schema
-    return {
-        "id": current_user.id,
-        "email": current_user.email,
-        "name": current_user.name,
-        "title": current_user.title,
-        "company": current_user.company,
-        "skills": [{"id": str(skill.id), "name": skill.name} for skill in current_user.skills] if current_user.skills else [],
-        "helped_count": current_user.helped_count
-    }
+    return user_out(current_user)

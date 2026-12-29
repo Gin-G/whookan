@@ -128,7 +128,7 @@ function renderSkillsList(skills) {
         const forumUrl = `/forum.html?skill_id=${encodeURIComponent(skill.id)}&skill_name=${encodeURIComponent(skill.name)}`;
         const chatUrl = `/chat.html?skill_id=${encodeURIComponent(skill.id)}&skill_name=${encodeURIComponent(skill.name)}`;
         skillElement.innerHTML = `
-            <span class="text-blue-800 text-sm">${skill.name}</span>
+            <span class="text-blue-800 text-sm">${escapeHtml(skill.name)}</span>
             <a href="${forumUrl}" title="Forum" class="ml-1 text-blue-500 hover:text-blue-700 text-xs">📋</a>
             <a href="${chatUrl}" title="Chat" class="text-blue-500 hover:text-blue-700 text-xs">💬</a>
             <button type="button" class="ml-1 text-blue-500 hover:text-blue-700" data-skill-id="${skill.id}">

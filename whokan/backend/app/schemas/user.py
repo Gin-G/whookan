@@ -5,6 +5,14 @@ from uuid import UUID
 from app.schemas.skill import Skill
 
 
+# Lowest helped_count for each rank, highest first.
+RANKS = [(20, "Master"), (10, "Expert"), (5, "Skilled"), (1, "Helper")]
+
+
+def rank(helped_count: int) -> str:
+    return next((name for lowest, name in RANKS if helped_count >= lowest), "Newcomer")
+
+
 class UserBase(BaseModel):
     email: EmailStr
     name: str = Field(..., min_length=1, max_length=100)
@@ -22,10 +30,15 @@ class UserUpdate(BaseModel):
     company: Optional[str] = Field(None, max_length=200)
 
 
+class AccountDeletion(BaseModel):
+    password: str
+
+
 class UserInDBBase(UserBase):
     id: UUID
     skills: List[Skill] = []
     helped_count: int = 0
+    rank: str = "Newcomer"
 
 
 class UserInDB(UserInDBBase):

@@ -25,10 +25,11 @@ async function initProfilePage() {
         if (profileForm) {
             profileForm.addEventListener('submit', handleProfileUpdate);
         }
+        document.getElementById('delete-account-form').addEventListener('submit', handleAccountDeletion);
     } catch (error) {
         console.error('Error initializing profile page:', error);
         if (error.message === 'Unauthorized') {
-            window.location.href = '/index.html';
+            window.location.href = '/login.html';
         }
     }
 }
@@ -80,6 +81,20 @@ async function handleProfileUpdate(event) {
         showError(error.message || 'Failed to update profile. Please try again.');
     } finally {
         document.getElementById('save-profile-button').disabled = false;
+    }
+}
+
+// Handle the delete account form
+async function handleAccountDeletion(event) {
+    event.preventDefault();
+    if (!confirm('Delete your account and everything you posted? This cannot be undone.')) return;
+    try {
+        await api.deleteAccount(document.getElementById('delete-password').value);
+        logout();
+    } catch (error) {
+        const message = document.getElementById('delete-error');
+        message.textContent = error.message;
+        message.classList.remove('hidden');
     }
 }
 

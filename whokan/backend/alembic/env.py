@@ -1,4 +1,3 @@
-import os
 from logging.config import fileConfig
 
 from sqlalchemy import engine_from_config, inspect
@@ -13,24 +12,16 @@ config = context.config
 # Interpret the config file for Python logging.
 # This line sets up loggers basically.
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Keep the app's own loggers: this also runs inside its startup.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 # Import the metadata from our models
 from app.db.models import Base
 target_metadata = Base.metadata
 
-# Override sqlalchemy.url — prefer DATABASE_URL, fall back to individual components
-database_url = os.environ.get("DATABASE_URL", "")
-if not database_url:
-    pg_user = os.environ.get("POSTGRES_USER", "")
-    pg_password = os.environ.get("POSTGRES_PASSWORD", "")
-    pg_host = os.environ.get("POSTGRES_HOST", "")
-    pg_port = os.environ.get("POSTGRES_PORT", "5432")
-    pg_db = os.environ.get("POSTGRES_DB", "")
-    if all([pg_user, pg_host, pg_db]):
-        database_url = f"postgresql://{pg_user}:{pg_password}@{pg_host}:{pg_port}/{pg_db}"
-if database_url:
-    config.set_main_option("sqlalchemy.url", database_url)
+# The same database as the app. ConfigParser needs % doubled.
+from app.core.config import settings
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 
 
 def run_migrations_offline() -> None:

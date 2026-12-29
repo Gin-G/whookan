@@ -1,29 +1,11 @@
-# Use an official Python runtime as a parent image
 FROM python:3.11-slim
 
-# Set working directory
 WORKDIR /app
+COPY --chown=1000 whokan/frontend .
+RUN chown 1000 .
 
-# Install git for cloning the repository
-RUN apt-get update && \
-    apt-get install -y git && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
-# Clone the repository
-RUN git clone https://github.com/gin-g/whookan.git
-
-# Set the working directory to the frontend directory
-WORKDIR /app/whookan/whokan
-
-# Install dependencies (using the same requirements.txt)
-RUN pip install --no-cache-dir -r requirements.txt
-
-# Set the working directory to the frontend directory
-WORKDIR /app/whookan/whokan/frontend
-
-# Create startup script
-RUN echo '#!/bin/bash\nsed -i "s|{{API_URL}}|$API_URL|g" index.html assets/js/api.js\npython -m http.server 8080 --bind 0.0.0.0' > start.sh && chmod +x start.sh
-
+ENV API_URL=/api/v1
+USER 1000
 EXPOSE 8080
-CMD ["./start.sh"]
+# api.js has an {{API_URL}} placeholder, filled in at every start.
+CMD ["sh", "-c", "sed -i \"s|{{API_URL}}|$API_URL|g\" assets/js/api.js && exec python -m http.server 8080 --bind 0.0.0.0"]

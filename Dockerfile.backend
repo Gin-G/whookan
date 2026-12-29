@@ -1,29 +1,12 @@
-# Use an official Python runtime as a parent image
 FROM python:3.11-slim
 
-# Set working directory
 WORKDIR /app
 
-# Install git and other dependencies for cloning the repository
-RUN apt-get update && \
-    apt-get install -y git gcc libpq-dev curl && \
-    apt-get clean && \
-    rm -rf /var/lib/apt/lists/*
-
-# Clone the repository
-RUN git clone https://github.com/gin-g/whookan.git
-
-# Set the working directory to the backend directory
-WORKDIR /app/whookan/whokan
-
-# Install dependencies
+COPY whokan/requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-# Set the working directory to the backend directory
-WORKDIR /app/whookan/whokan/backend
+COPY whokan/backend .
 
-# Expose the port that the app runs on
+USER 1000
 EXPOSE 8000
-
-# Command to run the application
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

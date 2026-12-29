@@ -10,19 +10,19 @@ class HelpRequestBase(BaseModel):
 
 
 class HelpRequestCreate(HelpRequestBase):
-    pass
-
-
-class HelpRequestUpdate(BaseModel):
-    status: str
+    addressed_to_id: Optional[UUID] = None
 
 
 class HelpRequestInDB(HelpRequestBase):
     id: UUID
     requester_id: UUID
+    addressed_to_id: Optional[UUID] = None
+    helper_id: Optional[UUID] = None
     created_at: datetime = Field(default_factory=datetime.now)
     status: str = "open"  # open, in_progress, completed, cancelled
     requester_name: str = ""
+    addressed_to_name: str = ""
+    helper_name: str = ""
     skill_name: str = ""
 
     class Config:
@@ -31,9 +31,3 @@ class HelpRequestInDB(HelpRequestBase):
 
 class HelpRequest(HelpRequestInDB):
     pass
-
-
-class HelpConfirmation(BaseModel):
-    request_id: UUID
-    helper_id: UUID
-    skill_id: UUID

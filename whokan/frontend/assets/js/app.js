@@ -58,13 +58,11 @@ function showSuccess(message, elementId = 'success-message') {
     }
 }
 
-// Compute user rank based on help count
-function computeRank(helpCount) {
-    if (helpCount === 0) return 'Newcomer';
-    if (helpCount < 5) return 'Helper';
-    if (helpCount < 10) return 'Skilled';
-    if (helpCount < 20) return 'Expert';
-    return 'Master';
+// Make text from users safe to put in HTML, including in "quoted" attributes
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, char => (
+        { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[char]
+    ));
 }
 
 // Format date to locale string

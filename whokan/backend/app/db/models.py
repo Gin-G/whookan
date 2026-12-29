@@ -51,6 +51,7 @@ class HelpRequest(Base):
     description = Column(Text)
     status = Column(String, default="open")  # open, in_progress, completed, cancelled
     requester_id = Column(UUID(as_uuid=True), ForeignKey('app_users.id'), nullable=False)
+    addressed_to_id = Column(UUID(as_uuid=True), ForeignKey('app_users.id'), nullable=True)  # null: anyone
     helper_id = Column(UUID(as_uuid=True), ForeignKey('app_users.id'), nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), onupdate=func.now())
@@ -58,6 +59,7 @@ class HelpRequest(Base):
     # Relationships
     requester = relationship("User", foreign_keys=[requester_id], back_populates="help_requests_created")
     helper = relationship("User", foreign_keys=[helper_id], back_populates="help_requests_helping")
+    addressed_to = relationship("User", foreign_keys=[addressed_to_id])
     skill = relationship("Skill")
 
 

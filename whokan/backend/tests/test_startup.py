@@ -1,0 +1,85 @@
+"""Starting up in production: migrations, seeding, and errors."""
+import os
+import subprocess
+import sys
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
+
+from app.schemas.user import rank
+
+BASE = make_url(os.environ["DATABASE_URL"])
+START = "from fastapi.testclient import TestClient; from main import app; TestClient(app).__enter__()"
+
+
+@pytest.fixture()
+def empty_db():
+    admin = create_engine(BASE, isolation_level="AUTOCOMMIT")
+    with admin.connect() as c:
+        c.execute(text("DROP DATABASE IF EXISTS whokan_startup"))
+        c.execute(text("CREATE DATABASE whokan_startup"))
+    engine = create_engine(BASE.set(database="whokan_startup"))
+    yield engine
+    engine.dispose()
+    with admin.connect() as c:
+        c.execute(text("DROP DATABASE whokan_startup WITH (FORCE)"))
+
+
+def run(engine, *command, **env):
+    subprocess.run([sys.executable, *command], check=True, env={
+        **os.environ, "ENVIRONMENT": "production", **env,
+        "DATABASE_URL": engine.url.render_as_string(hide_password=False)})
+
+
+def columns(engine):
+    return {c["name"] for c in inspect(engine).get_columns("help_requests")}
+
+
+@pytest.mark.parametrize("before", ["empty", "at 0001", "made by create_all"])
+def test_production_start_migrates_and_adds_no_example_users(empty_db, before):
+    if before != "empty":
+        run(empty_db, "-m", "alembic", "upgrade", "0001")
+        assert "addressed_to_id" not in columns(empty_db)
+    if before == "made by create_all":
+        with empty_db.begin() as c:
+            c.execute(text("DROP TABLE alembic_version"))
+    run(empty_db, "-c", START)
+    run(empty_db, "-c", START)  # and again, as on every restart
+    assert "addressed_to_id" in columns(empty_db)
+    with empty_db.connect() as c:
+        assert c.execute(text("SELECT count(*) FROM app_users")).scalar() == 0
+
+
+def test_migrations_match_the_models(empty_db):
+    run(empty_db, "-m", "alembic", "upgrade", "head")
+    run(empty_db, "-c", "from sqlalchemy import inspect; from app.db.database import engine; "
+        "from app.db.models import Base; i = inspect(engine); "
+        "assert all({c.name for c in t.columns} == {c['name'] for c in i.get_columns(t.name)} "
+        "for t in Base.metadata.sorted_tables)")
+
+
+def test_errors_reveal_nothing(client, monkeypatch, auth_headers):
+    from app.api.endpoints import help_requests
+    def broken(*args):
+        raise RuntimeError("secret detail")
+    monkeypatch.setattr(help_requests, "_serialize_request", broken)
+    monkeypatch.setattr(help_requests, "get_skill_by_id", broken)
+    resp = TestClient(client.app, raise_server_exceptions=False).post(
+        "/api/v1/help-requests", headers=auth_headers,
+        json={"skill_id": "00000000-0000-0000-0000-000000000001", "description": "x"})
+    assert resp.status_code == 500
+    assert resp.text == "Internal Server Error"
+
+
+def test_origins_come_from_the_environment(monkeypatch):
+    from app.core.config import Settings
+    monkeypatch.setenv("ENVIRONMENT", "production")
+    monkeypatch.setenv("BACKEND_CORS_ORIGINS", '["https://whokan.example"]')
+    assert Settings().BACKEND_CORS_ORIGINS == ["https://whokan.example"]
+
+
+def test_ranks():
+    assert [rank(n) for n in (0, 1, 4, 5, 10, 19, 20)] == [
+        "Newcomer", "Helper", "Helper", "Skilled", "Expert", "Expert", "Master"]

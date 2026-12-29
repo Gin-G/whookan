@@ -21,7 +21,14 @@ spec:
         ports:
         - containerPort: 8080
         env:
-        - name: SECRET_KEY
-          value: "your-secret-key-value"
         - name: API_URL
-          value: "https://whokan.nickknows.net/api/v1"
+          value: "https://{{ .Values.app.fqdn }}/api/v1"
+        readinessProbe:
+          httpGet:
+            path: /login.html
+            port: 8080
+        livenessProbe:
+          tcpSocket:
+            port: 8080
+        resources:
+          {{- toYaml .Values.frontend.resources | nindent 10 }}

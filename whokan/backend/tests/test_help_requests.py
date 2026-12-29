@@ -165,133 +165,109 @@ def test_list_help_requests_unauthorized_returns_401(client):
 
 
 # ---------------------------------------------------------------------------
-# Confirm help  POST /api/v1/help-requests/confirm
+# From asking to being credited. The first user knows Python; the second asks.
 # ---------------------------------------------------------------------------
 
-def test_confirm_help_unauthorized_returns_401(client):
-    resp = client.post(
-        "/api/v1/help-requests/confirm",
-        json={
-            "request_id": "00000000-0000-0000-0000-000000000000",
-            "helper_id": "00000000-0000-0000-0000-000000000000",
-            "skill_id": "00000000-0000-0000-0000-000000000000",
-        },
-    )
-    assert resp.status_code == 401
+def ask(client, headers, skill_uuid, **extra):
+    resp = client.post("/api/v1/help-requests", headers=headers,
+                       json={"skill_id": skill_uuid, "description": "Help", **extra})
+    assert resp.status_code == 200, resp.text
+    return resp.json()["id"]
 
 
-def test_confirm_help_nonexistent_request_returns_404(client, auth_headers, registered_user):
-    resp = client.post(
-        "/api/v1/help-requests/confirm",
-        json={
-            "request_id": "00000000-0000-0000-0000-000000000001",
-            "helper_id": registered_user["id"],
-            "skill_id": "00000000-0000-0000-0000-000000000000",
-        },
-        headers=auth_headers,
-    )
-    assert resp.status_code == 404
+def act(client, headers, request_id, action):
+    return client.post(f"/api/v1/help-requests/{request_id}/{action}", headers=headers)
 
 
-def test_confirm_help_wrong_helper_returns_403(
-    client, auth_headers, registered_second_user, skill_uuid, db
-):
-    """Authenticated user cannot confirm as a different helper ID."""
-    from app.db.models import HelpRequest as HelpRequestModel, User
-    from uuid import uuid4
-
-    second_user = db.query(User).filter(User.email == "second@example.com").first()
-    skill = db.query(Skill).filter(Skill.name == "Python").first()
-
-    hr = HelpRequestModel(
-        id=uuid4(),
-        skill_id=skill.id,
-        description="Need Python help",
-        status="open",
-        requester_id=second_user.id,
-    )
-    db.add(hr)
-    db.commit()
-    db.refresh(hr)
-
-    resp = client.post(
-        "/api/v1/help-requests/confirm",
-        json={
-            "request_id": str(hr.id),
-            "helper_id": str(uuid4()),  # wrong ID
-            "skill_id": str(skill.id),
-        },
-        headers=auth_headers,
-    )
-    assert resp.status_code == 403
+def helped(client, headers):
+    return client.get("/api/v1/users/me", headers=headers).json()["helped_count"]
 
 
-def test_confirm_help_increments_helped_count(
-    client, auth_headers, registered_user, registered_second_user, skill_uuid, db
-):
-    from app.db.models import HelpRequest as HelpRequestModel, User
-    from uuid import uuid4
-
-    second_user = db.query(User).filter(User.email == "second@example.com").first()
-    helper = db.query(User).filter(User.email == "testuser@example.com").first()
-    skill = db.query(Skill).filter(Skill.name == "Python").first()
-
-    initial_count = helper.helped_count
-
-    hr = HelpRequestModel(
-        id=uuid4(),
-        skill_id=skill.id,
-        description="Need help with Python",
-        status="open",
-        requester_id=second_user.id,
-    )
-    db.add(hr)
-    db.commit()
-    db.refresh(hr)
-
-    resp = client.post(
-        "/api/v1/help-requests/confirm",
-        json={
-            "request_id": str(hr.id),
-            "helper_id": str(helper.id),
-            "skill_id": str(skill.id),
-        },
-        headers=auth_headers,
-    )
-    assert resp.status_code == 200
-    assert resp.json()["helped_count"] == initial_count + 1
+def listed(client, headers, path=""):
+    return [r["id"] for r in client.get(f"/api/v1/help-requests{path}", headers=headers).json()]
 
 
-def test_confirm_help_marks_request_completed(
-    client, auth_headers, registered_user, registered_second_user, skill_uuid, db
-):
-    from app.db.models import HelpRequest as HelpRequestModel, User
-    from uuid import uuid4
+@pytest.fixture()
+def third_auth_headers(client):
+    client.post("/api/v1/users/", json={"email": "third@example.com", "name": "Third", "password": "thirdpassword1"})
+    token = client.post("/api/v1/auth/login",
+                        data={"username": "third@example.com", "password": "thirdpassword1"}).json()["access_token"]
+    return {"Authorization": f"Bearer {token}"}
 
-    second_user = db.query(User).filter(User.email == "second@example.com").first()
-    helper = db.query(User).filter(User.email == "testuser@example.com").first()
-    skill = db.query(Skill).filter(Skill.name == "Python").first()
 
-    hr = HelpRequestModel(
-        id=uuid4(),
-        skill_id=skill.id,
-        description="Help with Rust",
-        status="open",
-        requester_id=second_user.id,
-    )
-    db.add(hr)
-    db.commit()
-    db.refresh(hr)
+def test_the_whole_flow_credits_the_helper_once(client, auth_headers, second_auth_headers, registered_user, skill_uuid):
+    helper, requester = auth_headers, second_auth_headers
+    request_id = ask(client, requester, skill_uuid)
 
-    client.post(
-        "/api/v1/help-requests/confirm",
-        json={
-            "request_id": str(hr.id),
-            "helper_id": str(helper.id),
-            "skill_id": str(skill.id),
-        },
-        headers=auth_headers,
-    )
+    offered = act(client, helper, request_id, "offer").json()
+    assert offered["status"] == "in_progress"
+    assert offered["helper_id"] == registered_user["id"] and offered["helper_name"] == "Test User"
+    assert helped(client, helper) == 0  # offering isn't helping
+    assert listed(client, helper) == []
+    assert listed(client, helper, "/mine") == listed(client, requester, "/mine") == [request_id]
 
-    db.refresh(hr)
-    assert hr.status == "completed"
+    assert act(client, requester, request_id, "confirm").json()["status"] == "completed"
+    assert helped(client, helper) == 1
+    assert act(client, requester, request_id, "confirm").status_code == 409
+    assert helped(client, helper) == 1
+    assert listed(client, helper, "/mine") == []
+
+
+def test_helpers_cannot_credit_themselves(client, auth_headers, second_auth_headers, skill_uuid):
+    request_id = ask(client, second_auth_headers, skill_uuid)
+    assert act(client, auth_headers, request_id, "confirm").status_code == 403
+    act(client, auth_headers, request_id, "offer")
+    assert act(client, auth_headers, request_id, "confirm").status_code == 403
+    # Nor by asking and answering alone.
+    own = ask(client, auth_headers, skill_uuid)
+    assert act(client, auth_headers, own, "offer").status_code == 403
+    assert act(client, auth_headers, own, "confirm").status_code == 409
+    assert helped(client, auth_headers) == 0
+
+
+def test_cancelled_requests_are_finished(client, auth_headers, second_auth_headers, skill_uuid):
+    request_id = ask(client, second_auth_headers, skill_uuid)
+    assert act(client, auth_headers, request_id, "cancel").status_code == 403
+    act(client, auth_headers, request_id, "offer")
+    assert act(client, second_auth_headers, request_id, "cancel").json()["status"] == "cancelled"
+    for headers, action in ((second_auth_headers, "confirm"), (second_auth_headers, "cancel"),
+                            (auth_headers, "offer"), (auth_headers, "withdraw")):
+        assert act(client, headers, request_id, action).status_code == 409
+    assert helped(client, auth_headers) == 0
+
+
+def test_only_one_person_helps_until_they_withdraw(
+        client, auth_headers, second_auth_headers, third_auth_headers, skill_uuid):
+    request_id = ask(client, second_auth_headers, skill_uuid)
+    act(client, auth_headers, request_id, "offer")
+    assert act(client, third_auth_headers, request_id, "offer").status_code == 409
+    assert act(client, third_auth_headers, request_id, "withdraw").status_code == 403
+    reopened = act(client, auth_headers, request_id, "withdraw").json()
+    assert reopened["status"] == "open" and reopened["helper_id"] is None
+    assert act(client, third_auth_headers, request_id, "offer").status_code == 200
+
+
+def test_an_addressed_request_reaches_only_that_colleague(
+        client, auth_headers, registered_user, second_auth_headers, third_auth_headers, skill_uuid):
+    anyone = ask(client, second_auth_headers, skill_uuid)
+    addressed = ask(client, second_auth_headers, skill_uuid, addressed_to_id=registered_user["id"])
+    assert listed(client, auth_headers) == [addressed, anyone]  # yours first, though older or newer
+    assert listed(client, third_auth_headers) == [anyone]
+    assert act(client, third_auth_headers, addressed, "offer").status_code == 404
+    assert act(client, auth_headers, addressed, "offer").status_code == 200
+
+
+def test_bad_addressees_and_skills_are_refused(client, auth_headers, registered_user, skill_uuid):
+    nobody = "00000000-0000-0000-0000-000000000001"
+    for body, status in (({"addressed_to_id": registered_user["id"]}, 400), ({"addressed_to_id": nobody}, 404),
+                         ({"skill_id": nobody}, 404)):
+        resp = client.post("/api/v1/help-requests", headers=auth_headers,
+                           json={"skill_id": skill_uuid, "description": "Help", **body})
+        assert resp.status_code == status
+
+
+def test_actions_need_a_login_and_a_real_request(client, auth_headers):
+    request_id = "00000000-0000-0000-0000-000000000001"
+    for action in ("offer", "withdraw", "cancel", "confirm"):
+        assert act(client, {}, request_id, action).status_code == 401
+        assert act(client, auth_headers, request_id, action).status_code == 404

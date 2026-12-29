@@ -21,6 +21,7 @@ import requests
 
 BASE_URL = os.environ.get("SMOKE_TEST_URL", "https://whokan.nickknows.net").rstrip("/")
 API = f"{BASE_URL}/api/v1"
+EXPECTED_VERSION = os.environ.get("SMOKE_VERSION", "")  # image tag; empty accepts any
 TIMEOUT_SECONDS = int(os.environ.get("SMOKE_TIMEOUT", "300"))
 RETRY_INTERVAL = 10
 
@@ -52,7 +53,8 @@ def wait_for_health() -> bool:
     while time.time() < deadline:
         try:
             r = requests.get(f"{BASE_URL}/health", timeout=10)
-            if r.status_code == 200 and r.json().get("status") == "healthy":
+            if (r.status_code == 200 and r.json().get("status") == "healthy"
+                    and EXPECTED_VERSION in ("", r.json().get("version"))):
                 log("  App is healthy.")
                 return True
         except Exception:
@@ -87,7 +89,7 @@ def check_openapi() -> None:
 def check_register_and_login() -> tuple[str | None, dict | None]:
     """Register a fresh smoke-test user and log in; return (token, user_data)."""
     uid = uuid.uuid4().hex[:8]
-    email = f"smoketest_{uid}@whokan-ci.invalid"
+    email = f"smoketest_{uid}@example.com"
     payload = {
         "email": email,
         "name": "Smoke Test User",
@@ -231,6 +233,36 @@ def check_chat_history(token: str, skill_id: str) -> None:
         record("chat_history", False, str(exc))
 
 
+def check_chat_websocket(token: str, skill_id: str) -> None:
+    """Chat: the live connection is accepted (the server needs a WebSocket library)."""
+    try:
+        r = requests.get(
+            f"{API}/skills/{skill_id}/chat/ws",
+            params={"token": token},
+            headers={"Connection": "Upgrade", "Upgrade": "websocket", "Sec-WebSocket-Version": "13",
+                     "Sec-WebSocket-Key": "dGhlIHNhbXBsZSBub25jZQ=="},
+            timeout=10, stream=True,
+        )
+        record("chat_websocket", r.status_code == 101, f"status={r.status_code}")
+        r.close()
+    except Exception as exc:
+        record("chat_websocket", False, str(exc))
+
+
+def check_delete_account(token: str) -> None:
+    """Remove the smoke-test user and everything it made."""
+    try:
+        r = requests.post(
+            f"{API}/users/me/delete",
+            json={"password": "SmokeTest!123"},
+            headers={"Authorization": f"Bearer {token}"},
+            timeout=10,
+        )
+        record("delete_account", r.status_code == 204, r.text[:120])
+    except Exception as exc:
+        record("delete_account", False, str(exc))
+
+
 def check_frontend_reachable() -> None:
     """The root URL serves an HTML page."""
     try:
@@ -268,9 +300,11 @@ def main() -> int:
         if skill_id:
             check_forum(token, skill_id)
             check_chat_history(token, skill_id)
+            check_chat_websocket(token, skill_id)
         else:
             for name in ("forum_create_post", "forum_list_posts", "forum_get_post", "chat_history"):
                 record(name, False, "skipped – no skill_id")
+        check_delete_account(token)
     else:
         for name in ("get_profile", "add_skill", "search_users_by_skill", "list_help_requests",
                      "forum_create_post", "forum_list_posts", "forum_get_post", "chat_history"):

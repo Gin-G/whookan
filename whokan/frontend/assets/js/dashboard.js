@@ -10,27 +10,26 @@ async function initDashboard() {
     if (!requireAuth()) return;
     
     try {
-        // Get current user from session storage or API
-        let currentUser = getCurrentUser();
-        if (!currentUser) {
-            currentUser = await api.getCurrentUser();
-            sessionStorage.setItem('currentUser', JSON.stringify(currentUser));
-        }
+        // Always fresh: others change the helped count
+        const currentUser = await api.getCurrentUser();
+        sessionStorage.setItem('currentUser', JSON.stringify(currentUser));
         
         // Update dashboard metrics
         document.getElementById('skills-count').textContent = currentUser.skills.length;
         document.getElementById('helped-count').textContent = currentUser.helped_count;
-        document.getElementById('user-rank').textContent = computeRank(currentUser.helped_count);
+        document.getElementById('user-rank').textContent = currentUser.rank;
         
         // Render skills
         renderDashboardSkills(currentUser.skills);
         
         // Fetch and render help requests
-        await fetchHelpRequests();
+        document.getElementById('my-requests-section').addEventListener('click', handleRequestAction);
+        document.getElementById('help-requests-list').addEventListener('click', handleRequestAction);
+        await refreshHelpRequests(currentUser);
     } catch (error) {
         console.error('Error initializing dashboard:', error);
         if (error.message === 'Unauthorized') {
-            window.location.href = '/index.html';
+            window.location.href = '/login.html';
         }
     }
 }
@@ -59,7 +58,7 @@ function renderDashboardSkills(skills) {
         const skillElement = document.createElement('div');
         skillElement.className = 'bg-blue-100 px-3 py-1 rounded-full flex items-center mb-2 mr-2 inline-flex gap-1';
         skillElement.innerHTML = `
-            <span class="text-blue-800 text-sm">${skill.name}</span>
+            <span class="text-blue-800 text-sm">${escapeHtml(skill.name)}</span>
             <a href="${forumUrl}" title="Forum" class="ml-1 text-blue-500 hover:text-blue-700 text-xs">📋</a>
             <a href="${chatUrl}" title="Chat" class="text-blue-500 hover:text-blue-700 text-xs">💬</a>
         `;
@@ -67,99 +66,88 @@ function renderDashboardSkills(skills) {
     });
 }
 
-// Fetch help requests
-async function fetchHelpRequests() {
-    const requestsList = document.getElementById('help-requests-list');
-    const loadingIndicator = document.getElementById('help-requests-loading');
-    const noRequestsMessage = document.getElementById('no-help-requests');
-    
-    if (!requestsList || !loadingIndicator || !noRequestsMessage) return;
-    
+// What a button does, and what it asks first
+const REQUEST_ACTIONS = {
+    offer: { label: 'I can help' },
+    withdraw: { label: "I can't help after all", quiet: true },
+    cancel: { label: 'Cancel request', quiet: true, question: 'Cancel this help request?' },
+    confirm: { label: 'They helped me', question: 'Confirm that you got the help you needed? This credits your helper.' },
+};
+
+// One help request, as the current user sees it
+function renderRequest(request, currentUser) {
+    const mine = request.requester_id === currentUser.id;
+    let detail;
+    let actions;
+    if (mine && request.status === 'in_progress') {
+        detail = `${request.helper_name} is helping you`;
+        actions = ['confirm', 'cancel'];
+    } else if (mine) {
+        detail = request.addressed_to_id ? `Waiting for ${request.addressed_to_name}` : 'Waiting for someone to offer';
+        actions = ['cancel'];
+    } else if (request.helper_id === currentUser.id) {
+        detail = `You're helping ${request.requester_name}. They'll confirm when it's done.`;
+        actions = ['withdraw'];
+    } else {
+        detail = `Requested by ${request.requester_name}${request.addressed_to_id ? ', who asked you directly' : ''}`;
+        actions = ['offer'];
+    }
+
+    const item = document.createElement('li');
+    item.className = 'py-4 flex items-center animate-fadeIn';
+    item.innerHTML = `
+        <div class="ml-3 flex-1 min-w-0">
+            <p class="text-sm font-medium text-gray-900">${escapeHtml(request.skill_name)}</p>
+            <p class="text-sm text-gray-500 break-words">${escapeHtml(request.description)}</p>
+            <p class="text-sm text-gray-500">${escapeHtml(detail)} · ${formatDate(request.created_at)}</p>
+        </div>
+        <div class="ml-4 flex flex-wrap justify-end gap-2">
+            ${actions.map(action => `
+                <button type="button" data-request-id="${escapeHtml(request.id)}" data-action="${action}" class="inline-flex items-center px-3 py-1.5 border text-xs font-medium rounded-full shadow-sm focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 ${REQUEST_ACTIONS[action].quiet ? 'border-gray-300 text-gray-700 bg-white hover:bg-gray-50' : 'border-transparent text-white bg-indigo-600 hover:bg-indigo-700'}">
+                    ${REQUEST_ACTIONS[action].label}
+                </button>`).join('')}
+        </div>
+    `;
+    return item;
+}
+
+// Load both lists of help requests
+async function refreshHelpRequests(currentUser) {
+    const list = document.getElementById('help-requests-list');
+    const loading = document.getElementById('help-requests-loading');
+    const none = document.getElementById('no-help-requests');
+    const mySection = document.getElementById('my-requests-section');
+
     try {
-        const requests = await api.getHelpRequests();
-        
-        // Hide loading indicator
-        loadingIndicator.classList.add('hidden');
-        
-        if (!requests || requests.length === 0) {
-            noRequestsMessage.classList.remove('hidden');
-            return;
-        }
-        
-        // Show the list
-        requestsList.classList.remove('hidden');
-        requestsList.innerHTML = '';
-        
-        // Get current user for help button functionality
-        const currentUser = getCurrentUser();
-
-        // Populate the list with requests
-        requests.forEach(request => {
-            const requestItem = document.createElement('li');
-            requestItem.className = 'py-4 flex animate-fadeIn';
-
-            const requesterName = request.requester_name || 'Unknown User';
-            const skillName = request.skill_name || 'Unknown Skill';
-
-            requestItem.innerHTML = `
-                <div class="ml-3 flex-1">
-                    <p class="text-sm font-medium text-gray-900">${skillName}</p>
-                    <p class="text-sm text-gray-500">${request.description}</p>
-                    <p class="text-sm text-gray-500">Requested by ${requesterName} · ${formatDate(request.created_at)}</p>
-                </div>
-                <div class="ml-auto">
-                    <button data-request-id="${request.id}" data-skill-id="${request.skill_id}" class="help-button inline-flex items-center px-3 py-1.5 border border-transparent text-xs font-medium rounded-full shadow-sm text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500">
-                        I can help
-                    </button>
-                </div>
-            `;
-
-            requestsList.appendChild(requestItem);
-        });
-        
-        // Add event listeners to help buttons
-        const helpButtons = document.querySelectorAll('.help-button');
-        helpButtons.forEach(button => {
-            button.addEventListener('click', () => {
-                const requestId = button.getAttribute('data-request-id');
-                const skillId = button.getAttribute('data-skill-id');
-                offerHelp(requestId, skillId, currentUser.id);
-            });
-        });
+        const [requests, mine] = await Promise.all([api.getHelpRequests(), api.getMyHelpRequests()]);
+        list.replaceChildren(...requests.map(request => renderRequest(request, currentUser)));
+        none.classList.toggle('hidden', requests.length > 0);
+        document.getElementById('my-requests-list')
+            .replaceChildren(...mine.map(request => renderRequest(request, currentUser)));
+        mySection.classList.toggle('hidden', mine.length === 0);
     } catch (error) {
         console.error('Error fetching help requests:', error);
-        loadingIndicator.classList.add('hidden');
-        requestsList.innerHTML = `
-            <div class="text-center py-4 text-red-500">
-                <p>Error loading help requests. Please try again later.</p>
-            </div>
-        `;
+        list.innerHTML = '<li class="text-center py-4 text-red-500">Error loading help requests. Please try again later.</li>';
+    } finally {
+        loading.classList.add('hidden');
     }
 }
 
-// Offer help for a request
-async function offerHelp(requestId, skillId, helperId) {
-    if (!confirm('Are you sure you want to offer help with this request?')) {
-        return;
-    }
-    
+// Handle a click on any request's button
+async function handleRequestAction(event) {
+    const button = event.target.closest('button[data-action]');
+    if (!button) return;
+    const { requestId, action } = button.dataset;
+    const { question } = REQUEST_ACTIONS[action];
+    if (question && !confirm(question)) return;
+
+    button.disabled = true;
     try {
-        const confirmationData = {
-            request_id: requestId,
-            helper_id: helperId,
-            skill_id: skillId
-        };
-        
-        await api.confirmHelp(confirmationData);
-        
-        alert('Thank you for offering help! Your help count has been updated.');
-        
-        // Refresh the dashboard
-        window.location.reload();
+        await api.updateHelpRequest(requestId, action);
     } catch (error) {
-        console.error('Error offering help:', error);
-        alert('Failed to process your help offer. Please try again later.');
+        alert(error.message || 'Something went wrong. Please try again later.');
     }
+    await refreshHelpRequests(getCurrentUser());
 }
 
 // Initialize the dashboard page

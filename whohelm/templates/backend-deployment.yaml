@@ -46,3 +46,27 @@ spec:
           value: {{ .Values.environment | default "production" | quote }}
         - name: REDIS_URL
           value: "redis://whokan-redis:6379"
+        # Lets the smoke test wait for the release it is meant to check.
+        - name: APP_VERSION
+          value: {{ .Values.backend.image | splitList ":" | last | quote }}
+        # A JSON list, which is how pydantic reads lists from the environment.
+        - name: BACKEND_CORS_ORIGINS
+          value: {{ list (printf "https://%s" .Values.app.fqdn) | toJson | quote }}
+        # Waits for the database and runs migrations before answering.
+        startupProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          periodSeconds: 5
+          failureThreshold: 36
+        readinessProbe:
+          httpGet:
+            path: /health
+            port: 8000
+          timeoutSeconds: 5
+        # Not /health: restarting can't fix an unreachable database.
+        livenessProbe:
+          tcpSocket:
+            port: 8000
+        resources:
+          {{- toYaml .Values.backend.resources | nindent 10 }}

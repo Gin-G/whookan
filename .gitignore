@@ -131,3 +131,5 @@ dmypy.json
 .pyre/
 
 token
+# Output of gen_users.py
+generated_*.json

@@ -1,9 +1,12 @@
+import logging
 from typing import Optional, List
 from sqlalchemy.orm import Session
 from sqlalchemy import and_
 from app.db.database import SessionLocal
-from app.db.models import User, Skill, HelpRequest
+from app.db.models import ChatMessage, ForumPost, HelpRequest, PostComment, PostVote, Skill, User
 from app.core.security import get_password_hash
+
+log = logging.getLogger("whokan.db")
 
 def get_user_by_email(db: Session, email: str) -> Optional[User]:
     """
@@ -41,12 +44,6 @@ def get_or_create_skill(db: Session, skill_name: str) -> Skill:
         db.refresh(skill)
     return skill
 
-def get_help_request_by_id(db: Session, request_id: str) -> Optional[HelpRequest]:
-    """
-    Retrieve a help request by ID
-    """
-    return db.query(HelpRequest).filter(HelpRequest.id == request_id).first()
-
 def get_users_by_skill(db: Session, skill_term: str) -> List[User]:
     """
     Find users who have skills matching the search term
@@ -72,6 +69,33 @@ def create_user(db: Session, email: str, name: str, password: str, title: str = 
     db.refresh(user)
     return user
 
+def delete_user(db: Session, user: User) -> None:
+    """
+    Delete a user and everything they wrote, then skills nobody uses any more
+    """
+    skill_ids = [skill.id for skill in user.skills]
+    mine = {"synchronize_session": False}
+    db.query(HelpRequest).filter(HelpRequest.requester_id == user.id).delete(**mine)
+    # Requests from others go back to being open to anyone.
+    db.query(HelpRequest).filter(
+        HelpRequest.helper_id == user.id, HelpRequest.status == "in_progress").update({"status": "open"}, **mine)
+    db.query(HelpRequest).filter(HelpRequest.helper_id == user.id).update({"helper_id": None}, **mine)
+    db.query(HelpRequest).filter(HelpRequest.addressed_to_id == user.id).update({"addressed_to_id": None}, **mine)
+    db.query(ChatMessage).filter(ChatMessage.author_id == user.id).delete(**mine)
+    db.query(PostVote).filter(PostVote.user_id == user.id).delete(**mine)
+    db.query(PostComment).filter(PostComment.author_id == user.id).delete(**mine)
+    for post in db.query(ForumPost).filter(ForumPost.author_id == user.id):
+        db.delete(post)  # with its comments and votes
+    db.delete(user)
+    db.flush()
+    for skill in db.query(Skill).filter(Skill.id.in_(skill_ids)):
+        used = skill.users or any(
+            db.query(model).filter(model.skill_id == skill.id).first()
+            for model in (HelpRequest, ForumPost, ChatMessage))
+        if not used:
+            db.delete(skill)
+    db.commit()
+
 def add_skill_to_user(db: Session, user: User, skill_name: str):
     """
     Add a skill to a user
@@ -89,7 +113,7 @@ def add_example_data():
     try:
         # Check if data already exists
         if db.query(User).first():
-            print("Example data already exists, skipping...")
+            log.info("Example data already exists, skipping...")
             return
             
         # Create users
@@ -142,10 +166,10 @@ def add_example_data():
                 user.helped_count = user_data["helped_count"]
                 db.commit()
         
-        print("Example data added successfully!")
+        log.info("Example data added successfully!")
         
-    except Exception as e:
-        print(f"Error adding example data: {e}")
+    except Exception:
+        log.exception("Could not add example data")
         db.rollback()
     finally:
         db.close()

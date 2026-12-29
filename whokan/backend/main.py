@@ -1,26 +1,22 @@
-from fastapi import FastAPI, Request
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 import asyncio
+import logging
 import os
-import traceback
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import settings
 from app.db.database import engine
+
+logging.basicConfig(level=settings.LOG_LEVEL.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+log = logging.getLogger("whokan")
 
 # Import api_router last, after database setup
 app = FastAPI(
     title=settings.PROJECT_NAME,
     openapi_url=f"{settings.API_V1_STR}/openapi.json"
 )
-
-@app.exception_handler(Exception)
-async def debug_exception_handler(request: Request, exc: Exception):
-    return JSONResponse(
-        status_code=500,
-        content={"error": str(exc), "type": type(exc).__name__, "trace": traceback.format_exc()}
-    )
 
 # Set all CORS enabled origins
 if settings.BACKEND_CORS_ORIGINS:
@@ -42,11 +38,11 @@ async def wait_for_db():
             # Try to connect to database
             connection = engine.connect()
             connection.close()
-            print("Database connection successful!")
+            log.info("Database connection successful!")
             return True
         except OperationalError:
             retry_count += 1
-            print(f"Database not ready, retrying... ({retry_count}/{max_retries})")
+            log.warning("Database not ready, retrying (%s/%s)", retry_count, max_retries)
             await asyncio.sleep(2)
     
     raise Exception("Could not connect to database after maximum retries")
@@ -62,31 +58,26 @@ async def startup_event():
     if os.environ.get("ENVIRONMENT") == "test":
         # Fast path for tests: create tables directly
         Base.metadata.create_all(bind=engine)
-        print("Database tables created (test mode)!")
+        log.info("Database tables created (test mode)!")
     else:
         # Production: run alembic migrations
         from sqlalchemy import inspect as sa_inspect
         from alembic import command
         from alembic.config import Config as AlembicConfig
 
-        inspector = sa_inspect(engine)
-        existing_tables = inspector.get_table_names()
+        tables = sa_inspect(engine).get_table_names()
 
         cfg = AlembicConfig("alembic.ini")
-        if existing_tables:
-            # DB already has tables from a previous create_all — stamp as current
-            # so alembic knows the schema is up to date without re-running migration 0001.
-            try:
-                command.stamp(cfg, "head")
-                print("Alembic stamped existing schema as head.")
-            except Exception as e:
-                print(f"Alembic stamp warning (non-fatal): {e}")
+        if tables and "alembic_version" not in tables:
+            # Made by create_all before Alembic was in use: already at 0001.
+            command.stamp(cfg, "0001")
         command.upgrade(cfg, "head")
-        print("Alembic migrations applied!")
+        log.info("Alembic migrations applied!")
 
-    # Add example data
-    from app.db.session import add_example_data
-    add_example_data()
+    # Example accounts have a published password, so never in production.
+    if settings.ENVIRONMENT != "production":
+        from app.db.session import add_example_data
+        add_example_data()
 
 # Import and include router after startup event is defined
 from app.api.api import api_router
@@ -98,6 +89,6 @@ async def health_check():
         # Try to connect to database
         connection = engine.connect()
         connection.close()
-        return {"status": "healthy", "database": "connected"}
-    except Exception as e:
-        return {"status": "unhealthy", "database": "disconnected", "error": str(e)}
+        return {"status": "healthy", "database": "connected", "version": os.environ.get("APP_VERSION", "")}
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "unhealthy", "database": "disconnected"})
