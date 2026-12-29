@@ -149,9 +149,9 @@ def test_list_users_excludes_current_user(
     client, auth_headers, user_payload, registered_second_user
 ):
     resp = client.get("/api/v1/users/", headers=auth_headers)
-    emails = [u["email"] for u in resp.json()]
-    assert user_payload["email"] not in emails
-    assert "second@example.com" in emails
+    names = [u["name"] for u in resp.json()]
+    assert user_payload["name"] not in names
+    assert "Second User" in names
 
 
 def test_list_users_unauthorized_returns_401(client):
@@ -170,7 +170,7 @@ def test_search_users_by_exact_skill(
     )
     resp = client.get("/api/v1/users/?skill=Python", headers=auth_headers)
     assert resp.status_code == 200
-    assert "second@example.com" in [u["email"] for u in resp.json()]
+    assert "Second User" in [u["name"] for u in resp.json()]
 
 
 def test_search_users_by_skill_partial_match(
@@ -183,8 +183,8 @@ def test_search_users_by_skill_partial_match(
     )
     resp = client.get("/api/v1/users/?skill=java", headers=auth_headers)
     assert resp.status_code == 200
-    emails = [u["email"] for u in resp.json()]
-    assert "second@example.com" in emails
+    names = [u["name"] for u in resp.json()]
+    assert "Second User" in names
 
 
 def test_search_users_by_nonexistent_skill_returns_empty(client, auth_headers):
@@ -200,14 +200,14 @@ def test_search_excludes_current_user_even_if_they_have_skill(client, auth_heade
         headers=auth_headers,
     )
     resp = client.get("/api/v1/users/?skill=Python", headers=auth_headers)
-    assert user_payload["email"] not in [u["email"] for u in resp.json()]
+    assert user_payload["name"] not in [u["name"] for u in resp.json()]
 
 
 def test_user_list_response_has_expected_fields(
     client, auth_headers, registered_second_user
 ):
     resp = client.get("/api/v1/users/", headers=auth_headers)
-    user = next(u for u in resp.json() if u["email"] == "second@example.com")
+    user = next(u for u in resp.json() if u["name"] == "Second User")
     for field in ("id", "email", "name", "title", "company", "skills", "helped_count"):
         assert field in user
 

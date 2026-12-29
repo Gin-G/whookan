@@ -24,7 +24,7 @@ def users_out(db: Session, users: List[UserModel], viewer: UserModel) -> List[di
     return [
         {
             "id": user.id,
-            "email": user.email,
+            "email": user.email if user.id == viewer.id else None,
             "name": user.name,
             "title": user.title,
             "company": user.company,

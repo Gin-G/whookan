@@ -232,6 +232,12 @@ def test_anyone_can_be_asked_by_skill_name(client, auth_headers, second_auth_hea
     assert {r["skill_name"] for r in seen} == {"Python", "Welding"}
 
 
+def test_other_people_do_not_see_your_email(client, auth_headers, registered_user, second_auth_headers):
+    [seen] = client.get(f"{API}/users/", headers=second_auth_headers).json()
+    assert seen["name"] == registered_user["name"] and seen["email"] is None
+    assert client.get(f"{API}/users/me", headers=auth_headers).json()["email"] == registered_user["email"]
+
+
 # --- paging and limits ------------------------------------------------------
 
 def test_lists_come_in_pages(client, auth_headers, second_auth_headers, admin_headers, python_skill):

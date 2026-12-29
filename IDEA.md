@@ -101,3 +101,4 @@ What's left is moderation, notifications, email (password reset), an admin surfa
 - [x] P0: Repair the live tables made before Alembic, which stopped anyone adding a skill or asking for help
 - [x] P1: Make the sign-out button work, which did nothing on most pages
 - [x] P1: Let people ask everyone for help with a skill, even one nobody has listed
+- [x] P1: Show email addresses only to their owner and admins

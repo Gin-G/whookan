@@ -52,4 +52,4 @@ class UserInDB(UserInDBBase):
 
 
 class User(UserInDBBase):
-    pass
+    email: Optional[EmailStr] = None  # only shown to its owner
