@@ -1,0 +1,53 @@
+# Three people use the site in Chromium. Both image builds wait for this.
+name: Browser Tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    name: Browser Tests
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: whokan_browser
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: whokan/requirements*.txt
+
+      - name: Install dependencies
+        run: |
+          pip install -r whokan/requirements.txt -r whokan/requirements-test.txt
+          playwright install --with-deps chromium
+
+      - name: Use the site
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/whokan_browser
+          SCREENSHOTS: ${{ runner.temp }}
+        run: python tests/browser_test.py
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: ${{ runner.temp }}/*.png

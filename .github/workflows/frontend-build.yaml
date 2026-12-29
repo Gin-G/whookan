@@ -9,6 +9,11 @@ on:
       - Dockerfile.frontend
 
 jobs:
+  browser:
+    uses: ./.github/workflows/browser-tests.yaml
+    permissions:
+      contents: read
+
   # -------------------------------------------------------------------------
   # 1. Static checks (HTML validity + JS syntax)
   # -------------------------------------------------------------------------
@@ -58,7 +63,7 @@ jobs:
   build-image-update-helm:
     name: Build Image & Update Helm
     runs-on: ubuntu-latest
-    needs: static-checks
+    needs: [static-checks, browser]
 
     steps:
       - name: Check out the code repository

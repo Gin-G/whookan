@@ -1,32 +1,19 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from prometheus_fastapi_instrumentator import Instrumentator
+from contextlib import asynccontextmanager
 import asyncio
 import logging
 import os
 from sqlalchemy.exc import OperationalError
 
 from app.core.config import settings
+from app.core.logs import set_up_logging
 from app.db.database import engine
 
-logging.basicConfig(level=settings.LOG_LEVEL.upper(), format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+set_up_logging()
 log = logging.getLogger("whokan")
-
-# Import api_router last, after database setup
-app = FastAPI(
-    title=settings.PROJECT_NAME,
-    openapi_url=f"{settings.API_V1_STR}/openapi.json"
-)
-
-# Set all CORS enabled origins
-if settings.BACKEND_CORS_ORIGINS:
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
 async def wait_for_db():
     """Wait for database to be ready"""
@@ -47,8 +34,8 @@ async def wait_for_db():
     
     raise Exception("Could not connect to database after maximum retries")
 
-@app.on_event("startup")
-async def startup_event():
+@asynccontextmanager
+async def lifespan(app: FastAPI):
     # Wait for database to be ready
     await wait_for_db()
 
@@ -79,7 +66,28 @@ async def startup_event():
         from app.db.session import add_example_data
         add_example_data()
 
-# Import and include router after startup event is defined
+    yield
+
+
+app = FastAPI(
+    title=settings.PROJECT_NAME,
+    openapi_url=f"{settings.API_V1_STR}/openapi.json",
+    lifespan=lifespan,
+)
+
+# Set all CORS enabled origins
+if settings.BACKEND_CORS_ORIGINS:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=[str(origin) for origin in settings.BACKEND_CORS_ORIGINS],
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+# For Prometheus inside the cluster; the ingress doesn't route it.
+Instrumentator(excluded_handlers=["/metrics", "/health"]).instrument(app).expose(app, include_in_schema=False)
+
 from app.api.api import api_router
 app.include_router(api_router, prefix=settings.API_V1_STR)
 

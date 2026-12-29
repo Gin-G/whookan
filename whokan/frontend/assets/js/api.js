@@ -98,7 +98,7 @@ class ApiService {
                     window.location.href = '/login.html';
                 }
                 // Validation errors come as a list
-                const detail = Array.isArray(errorData.detail) ? errorData.detail[0].msg : errorData.detail;
+                const detail = Array.isArray(errorData.detail) ? errorData.detail[0].msg.replace(/^Value error, /, '') : errorData.detail;
                 throw new Error(detail || 'API request failed');
             }
             

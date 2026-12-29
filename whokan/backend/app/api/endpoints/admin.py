@@ -4,7 +4,7 @@ from typing import Any, List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
@@ -23,8 +23,7 @@ class AdminUser(BaseModel):
     is_active: bool
     created_at: Optional[datetime]
 
-    class Config:
-        orm_mode = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class AdminUserUpdate(BaseModel):
@@ -84,7 +83,7 @@ def update_user(
     Appoint or dismiss an admin; suspend or restore an account
     """
     user = _other_user(db, user_id, admin)
-    for field, value in update.dict(exclude_none=True).items():
+    for field, value in update.model_dump(exclude_none=True).items():
         setattr(user, field, value)
     db.commit()
     db.refresh(user)

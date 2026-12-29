@@ -1,15 +1,11 @@
-from pydantic import BaseModel, Field, validator
-from typing import Optional
+from pydantic import BaseModel, ConfigDict, StringConstraints
+from typing import Annotated, Optional
 from uuid import UUID
 
 
 class SkillBase(BaseModel):
-    name: str = Field(..., min_length=1, max_length=100)
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
     description: Optional[str] = None
-
-    @validator("name", pre=True)
-    def strip_whitespace(cls, v: str) -> str:
-        return v.strip()
 
 
 class SkillCreate(SkillBase):
@@ -23,8 +19,7 @@ class SkillUpdate(SkillBase):
 class SkillInDB(SkillBase):
     id: UUID
 
-    class Config:
-        orm_mode = True
+    model_config = ConfigDict(from_attributes=True)
 
 
 class Skill(SkillInDB):

@@ -1,4 +1,6 @@
 """Starting up in production: migrations, seeding, and errors."""
+import json
+import logging
 import os
 import subprocess
 import sys
@@ -138,3 +140,28 @@ def test_origins_come_from_the_environment(monkeypatch):
 def test_ranks():
     assert [rank(n) for n in (0, 1, 4, 5, 10, 19, 20)] == [
         "Newcomer", "Helper", "Helper", "Skilled", "Expert", "Expert", "Master"]
+
+
+def test_logs_are_json_without_tokens(monkeypatch):
+    from app.core.logs import JsonFormatter
+    try:
+        raise RuntimeError("broken")
+    except RuntimeError:
+        record = logging.LogRecord("uvicorn.error", logging.INFO, "", 0, '"WebSocket %s" [accepted]',
+                                   ("/chat/ws?token=eyJ.abc-_.x&b=1",), sys.exc_info())
+    entry = json.loads(JsonFormatter().format(record))
+    assert entry["message"] == '"WebSocket /chat/ws?token=hidden&b=1" [accepted]'
+    assert "RuntimeError: broken" in entry["exception"]
+
+
+def test_metrics_count_requests_by_route(client, auth_headers):
+    client.get("/api/v1/users/me", headers=auth_headers)
+    metrics = client.get("/metrics").text
+    assert 'handler="/api/v1/users/me"' in metrics and "test" not in metrics
+
+
+def test_secret_key_is_required(monkeypatch):
+    from app.core.config import Settings
+    monkeypatch.setenv("SECRET_KEY", "")
+    with pytest.raises(ValueError):
+        Settings()

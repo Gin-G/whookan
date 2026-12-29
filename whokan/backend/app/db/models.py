@@ -1,8 +1,7 @@
 from sqlalchemy import (
     Boolean, Column, DateTime, ForeignKey, ForeignKeyConstraint, Index, Integer, String, Table, Text, false, true)
 from sqlalchemy.dialects.postgresql import UUID
-from sqlalchemy.ext.declarative import declarative_base
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import declarative_base, relationship
 from sqlalchemy.sql import func
 import uuid
 

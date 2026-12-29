@@ -1,0 +1,17 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: whokan-backend
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app: backend
+    group: {{ .Values.app.group }}
+    release: prometheus  # what Prometheus looks for
+spec:
+  selector:
+    matchLabels:
+      app: backend
+  endpoints:
+    - targetPort: 8000
+      path: /metrics
+      interval: 30s
