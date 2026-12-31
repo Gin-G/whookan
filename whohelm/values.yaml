@@ -18,7 +18,7 @@ backend:
       cpu: "1"
       memory: 512Mi
 frontend:
-  image: docker.io/ncging/whokan-frontend:2026-12-29.21.27
+  image: docker.io/ncging/whokan-frontend:2026-12-31.00.10
   resources:
     requests:
       cpu: 10m
