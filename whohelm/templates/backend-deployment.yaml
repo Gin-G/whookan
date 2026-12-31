@@ -49,12 +49,32 @@ spec:
         # Set by Cloudflare, whose tunnel is the way in; rate limits need it.
         - name: CLIENT_IP_HEADER
           value: "CF-Connecting-IP"
+        # Email. Optional: without these the site runs, and sends none.
+        - name: SITE_URL
+          value: {{ printf "https://%s" .Values.app.fqdn | quote }}
+        - name: MAIL_USERNAME
+          valueFrom:
+            secretKeyRef:
+              name: whokan-mail
+              key: username
+              optional: true
+        - name: MAIL_PASSWORD
+          valueFrom:
+            secretKeyRef:
+              name: whokan-mail
+              key: password
+              optional: true
         # Lets the smoke test wait for the release it is meant to check.
         - name: APP_VERSION
           value: {{ .Values.backend.image | splitList ":" | last | quote }}
         # A JSON list, which is how pydantic reads lists from the environment.
         - name: BACKEND_CORS_ORIGINS
           value: {{ list (printf "https://%s" .Values.app.fqdn) | toJson | quote }}
+        # Keep answering while the ingress stops sending requests here.
+        lifecycle:
+          preStop:
+            exec:
+              command: ["sleep", "8"]
         # Waits for the database and runs migrations before answering.
         startupProbe:
           httpGet:

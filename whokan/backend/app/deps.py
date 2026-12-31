@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
 from app.core.config import settings
-from app.core.security import ALGORITHM
+from app.core.security import ALGORITHM, same_password_mark
 from app.db.database import SessionLocal
 from app.db.session import get_user_by_email
 from app.schemas.token import TokenPayload
@@ -27,17 +27,29 @@ def get_db() -> Generator[Session, None, None]:
         db.close()
 
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+def read_token(db: Session, token: str):
+    """
+    Whether a sign-in token is genuine, and the user it is for: (False, None),
+    (True, None) when the account is gone, or (True, user)
+    """
     try:
-        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-        token_data = TokenPayload(**payload)
+        token_data = TokenPayload(**jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM]))
     except (PyJWTError, ValidationError):
+        return False, None
+    user = get_user_by_email(db=db, email=token_data.sub)
+    if user and not same_password_mark(user, token_data.pw):
+        return False, None  # signed in before the password changed
+    return True, user
+
+
+def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+    genuine, user = read_token(db, token)
+    if not genuine:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Could not validate credentials",
             headers={"WWW-Authenticate": "Bearer"},
         )
-    user = get_user_by_email(db=db, email=token_data.sub)
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
     if not user.is_active:

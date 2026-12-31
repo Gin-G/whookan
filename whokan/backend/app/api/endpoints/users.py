@@ -3,9 +3,10 @@ from collections import defaultdict
 from typing import Any, List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
 from sqlalchemy.orm import Session, object_session
 
+from app import mail
 from app.core.ratelimit import per_user, per_visitor
 from app.core.security import verify_password
 from app.deps import get_current_user, get_db
@@ -25,6 +26,7 @@ def users_out(db: Session, users: List[UserModel], viewer: UserModel) -> List[di
         {
             "id": user.id,
             "email": user.email if user.id == viewer.id else None,
+            "email_verified": bool(user.email_verified_at) if user.id == viewer.id and mail.enabled() else None,
             "name": user.name,
             "title": user.title,
             "company": user.company,
@@ -95,8 +97,21 @@ def delete_user_me(
     delete_user(db, current_user)
 
 
+@router.post("/me/confirmation", status_code=202)
+def send_confirmation_again(background: BackgroundTasks, current_user: UserModel = Depends(get_current_user)) -> Any:
+    """
+    Email the link that confirms the current user's address again
+    """
+    if not mail.enabled():
+        raise HTTPException(status_code=503, detail="This site can't send email right now")
+    if not mail.allowed_to(current_user.email):
+        raise HTTPException(status_code=429, detail="We've sent a few already. Please look in your spam folder, or try again in an hour.")
+    background.add_task(mail.send_confirmation, current_user.id)
+    return {"detail": "It's on its way."}
+
+
 @router.post("/", response_model=User, dependencies=[per_visitor("register", 10, 3600)])
-def create_user_endpoint(user_in: UserCreate, db: Session = Depends(get_db)) -> Any:
+def create_user_endpoint(user_in: UserCreate, background: BackgroundTasks, db: Session = Depends(get_db)) -> Any:
     """
     Create new user
     """
@@ -117,6 +132,8 @@ def create_user_endpoint(user_in: UserCreate, db: Session = Depends(get_db)) -> 
         title=user_in.title,
         company=user_in.company
     )
+    if mail.allowed_to(user.email):
+        background.add_task(mail.send_confirmation, user.id)
     
     return user_out(user)
 

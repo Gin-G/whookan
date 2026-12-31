@@ -10,3 +10,4 @@ class Token(BaseModel):
 class TokenPayload(BaseModel):
     sub: Optional[str] = None
     exp: Optional[int] = None
+    pw: Optional[str] = None  # see password_mark()

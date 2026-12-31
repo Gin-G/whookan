@@ -22,6 +22,7 @@ class AdminUser(BaseModel):
     is_admin: bool
     is_active: bool
     created_at: Optional[datetime]
+    email_verified_at: Optional[datetime]
 
     model_config = ConfigDict(from_attributes=True)
 

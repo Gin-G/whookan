@@ -24,7 +24,7 @@ function renderUser(user) {
     const item = document.createElement('li');
     item.className = 'py-3 flex flex-wrap items-center justify-between gap-2';
     const self = user.id === getCurrentUser()?.id;
-    const marks = [user.is_admin && 'admin', !user.is_active && 'suspended', self && 'you'].filter(Boolean);
+    const marks = [user.is_admin && 'admin', !user.is_active && 'suspended', !user.email_verified_at && 'email not confirmed', self && 'you'].filter(Boolean);
     item.innerHTML = `
         <div class="min-w-0">
             <p class="text-sm font-medium text-gray-900 break-words">${escapeHtml(user.name)}${marks.length ? ` (${marks.join(', ')})` : ''}</p>

@@ -39,6 +39,19 @@ class AccountDeletion(BaseModel):
     password: str
 
 
+class PasswordForgotten(BaseModel):
+    email: EmailStr
+
+
+class PasswordReset(BaseModel):
+    token: str = Field(max_length=2000)
+    password: str = Field(min_length=8, max_length=200)
+
+
+class EmailConfirmation(BaseModel):
+    token: str = Field(max_length=2000)
+
+
 class UserInDBBase(UserBase):
     id: UUID
     skills: List[ProfileSkill] = []
@@ -53,3 +66,4 @@ class UserInDB(UserInDBBase):
 
 class User(UserInDBBase):
     email: Optional[EmailStr] = None  # only shown to its owner
+    email_verified: Optional[bool] = None  # likewise; None when the site sends no email

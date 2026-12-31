@@ -83,6 +83,7 @@ Smoke test (hits production by default): `SMOKE_TEST_URL=... python tests/smoke_
 - ArgoCD syncs `whohelm/`. The Argo Application is not defined in this repo.
 - The ingress sends `/health`, `/api`, `/docs`, `/redoc` and `/openapi.json` to the backend and `/` to the frontend.
 - Secrets: ClusterSecretStore `openbao-k8s-backend` (OpenBao KV v2). ExternalSecrets supply `whokan-secret-key` (`SECRET_KEY`) and the CNPG superuser/app-user credentials.
+- Email: ExternalSecret `whokan-mail` takes the address from OpenBao `whokan/mail_username` and the app password from `skitunes/mail-password` (SkiTunes sends from the same mailbox). Without it the site runs and sends nothing. The address stays out of this public repo.
 - Migrations run automatically at backend startup via Alembic. A database without an `alembic_version` table is taken to be at `0001`.
 
 ## Conventions
@@ -94,6 +95,8 @@ Smoke test (hits production by default): `SMOKE_TEST_URL=... python tests/smoke_
 ## Gotchas
 
 - Put text from users into HTML only through `escapeHtml()` (`assets/js/app.js`): login tokens are in localStorage, so an unescaped name can steal accounts.
+- Emails (`app/mail.py`) must not contain names or other text from users, or the site can be used to send adverts. Links carry their token after `#`, which keeps it out of logs.
+- Sign-in tokens hold a mark of the password hash (`password_mark`), so a new password signs out everywhere. Decode them only with `read_token` in `app/deps.py`.
 - The help request flow is described at the top of `help_requests.py`. Only the requester may confirm; keep it that way.
 - Versions in `requirements.txt` are pinned on purpose. SQLAlchemy 2.1 changes the default Postgres driver, and uvicorn needs `websockets` for chat (the test client doesn't, so tests can't notice it missing).
 - `BACKEND_CORS_ORIGINS` must be a JSON list.
@@ -110,4 +113,5 @@ Smoke test (hits production by default): `SMOKE_TEST_URL=... python tests/smoke_
 - `helped_count` doesn't decay. Revisit if early users come to dominate the ranks.
 - Chat and Redis stay, though chat had no use yet when checked on 2026-12-29: it had never worked live before that day.
 - The cluster's nightly `db-backup` job (namespace `backups`) dumps the database, so the chart has no backup of its own.
+- Email goes out through one Gmail mailbox, free and enough for a few users: at most 3 an hour to one address and `MAIL_A_DAY` in all. An unconfirmed address only brings a reminder on every page; nothing is locked.
 - Email addresses are shown only to their owner and admins.

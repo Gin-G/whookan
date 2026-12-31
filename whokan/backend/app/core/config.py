@@ -33,6 +33,16 @@ class Settings(BaseSettings):
     RATE_LIMITS: bool = True
     CLIENT_IP_HEADER: str = ""
 
+    # Email, for confirming addresses and new passwords. Off without a name and password.
+    SITE_URL: str = "http://localhost:8080"  # where links in emails go
+    MAIL_HOST: str = "smtp.gmail.com"
+    MAIL_PORT: int = 465
+    MAIL_TLS: bool = True
+    MAIL_USERNAME: str = ""
+    MAIL_PASSWORD: str = ""
+    MAIL_A_DAY: int = 100
+    MAIL_TO_EXAMPLES: bool = False  # example.com and the like, for tests: real mail there bounces
+
     @model_validator(mode="after")
     def fill_in(self) -> "Settings":
         if not self.BACKEND_CORS_ORIGINS and self.ENVIRONMENT == "development":

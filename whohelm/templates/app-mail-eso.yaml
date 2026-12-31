@@ -1,0 +1,23 @@
+# The Gmail address and app password that email goes out with. SkiTunes uses the
+# same mailbox, so its password is read from there and changes in one place.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: whokan-mail
+  namespace: {{ .Release.Namespace }}
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    name: openbao-k8s-backend
+    kind: ClusterSecretStore
+  target:
+    name: whokan-mail
+  data:
+    - secretKey: username
+      remoteRef:
+        key: {{ .Values.app.mail.usernamePath }}
+        property: {{ .Values.app.mail.usernameProperty }}
+    - secretKey: password
+      remoteRef:
+        key: {{ .Values.app.mail.passwordPath }}
+        property: {{ .Values.app.mail.passwordProperty }}

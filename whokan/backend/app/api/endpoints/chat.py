@@ -5,20 +5,17 @@ import asyncio
 import json
 import os
 
-import jwt
 import redis.asyncio as aioredis
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, WebSocket, WebSocketDisconnect
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.config import settings
 from app.core.ratelimit import allow
-from app.core.security import ALGORITHM
 from app.db.database import SessionLocal
 from app.db.models import ChatMessage, Skill
 from app.db.models import User as UserModel
-from app.db.session import get_user_by_email, get_user_by_id
-from app.deps import get_current_user, get_db, require_author, require_author_or_admin
+from app.db.session import get_user_by_id
+from app.deps import get_current_user, get_db, read_token, require_author, require_author_or_admin
 from app.notify import mentioned, notify, skill_page
 from app.schemas.chat import ChatHistoryResponse, ChatMessageEdit, ChatMessageResponse
 
@@ -171,11 +168,7 @@ async def websocket_chat(
     room = str(skill_id)
     with SessionLocal() as db:
         # Resolve the user and the room before accepting the connection
-        try:
-            payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[ALGORITHM])
-            user = get_user_by_email(db, payload.get("sub", ""))
-        except Exception:
-            user = None
+        _, user = read_token(db, token)
         skill = db.query(Skill).filter(Skill.id == skill_id).first()
         if not user or not user.is_active or not skill:
             await websocket.close(code=1008)

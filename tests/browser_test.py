@@ -10,9 +10,13 @@ Screenshots go to $SCREENSHOTS, if set. Exits with 1 if a check failed.
 """
 import contextlib
 import functools
+import email
+import email.policy
 import http.server
 import os
+import re
 import shutil
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -34,7 +38,11 @@ ENV = {
     "ENVIRONMENT": "production",  # migrations, and no example people
     "SECRET_KEY": "browser-test-0123456789-0123456789",
     "BACKEND_CORS_ORIGINS": f'["{SITE}"]',
+    "SITE_URL": SITE,
+    "MAIL_HOST": "127.0.0.1", "MAIL_PORT": "18025", "MAIL_TLS": "false",
+    "MAIL_USERNAME": "site@example.com", "MAIL_PASSWORD": "x", "MAIL_TO_EXAMPLES": "true",
 }
+outbox = []
 failed = []
 
 
@@ -42,6 +50,40 @@ def check(name, ok):
     print("  [PASS]" if ok else "  [FAIL]", name, flush=True)
     if not ok:
         failed.append(name)
+
+
+class MailServer(socketserver.StreamRequestHandler):
+    """Just enough SMTP to keep what the site sends in the outbox."""
+
+    def handle(self):
+        def say(line):
+            self.wfile.write(line.encode() + b"\r\n")
+
+        say("220 ready")
+        for line in self.rfile:
+            command = line[:4].upper()
+            if command == b"EHLO":
+                say("250-here\r\n250 AUTH PLAIN")
+            elif command == b"AUTH":
+                say("235 ok")
+            elif command == b"DATA":
+                say("354 go on")
+                body = b"".join(iter(self.rfile.readline, b".\r\n"))
+                outbox.append(email.message_from_bytes(body, policy=email.policy.default))
+                say("250 ok")
+            else:
+                say("221 bye" if command == b"QUIT" else "250 ok")
+
+
+def emailed_link(address, page):
+    """The newest link to that page sent to this address."""
+    for _ in range(50):
+        for message in reversed(outbox):
+            found = re.search(rf"{SITE}/{page}\.html#\S+", message.get_content())
+            if message["To"] == address and found:
+                return found.group()
+        time.sleep(0.1)
+    sys.exit(f"No email with a link to {page} came for {address}")
 
 
 @contextlib.contextmanager
@@ -57,6 +99,8 @@ def running_site():
         script.write_text(script.read_text().replace("{{API_URL}}", f"{API}/api/v1"))
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 18080), functools.partial(Pages, directory=pages))
         threading.Thread(target=server.serve_forever, daemon=True).start()
+        mail = socketserver.ThreadingTCPServer(("127.0.0.1", 18025), MailServer)
+        threading.Thread(target=mail.serve_forever, daemon=True).start()
         backend = subprocess.Popen(
             [sys.executable, "-m", "uvicorn", "main:app", "--port", "18000", "--log-level", "warning"],
             cwd=ROOT / "backend", env=ENV)
@@ -73,6 +117,7 @@ def running_site():
             backend.terminate()
             backend.wait()
             server.shutdown()
+            mail.shutdown()
 
 
 def visit(browser):
@@ -114,6 +159,23 @@ def visit(browser):
     cat = join("Cat Fox", "cat@example.com")
     subprocess.run([sys.executable, "-m", "app.set_admin", "cat@example.com"],
                    cwd=ROOT / "backend", env=ENV, check=True, stdout=subprocess.DEVNULL)
+
+    # Confirming an address: a reminder on every page until then
+    ann.wait_for_selector("#confirm-email-bar")
+    first = emailed_link("ann@example.com", "confirm")
+    ann.click("#confirm-email-bar button")
+    ann.wait_for_selector("#confirm-email-bar >> text=on its way")
+    picture(ann, "confirm-bar")
+    ann.goto(first)
+    ann.wait_for_selector("text=is confirmed")
+    picture(ann, "confirmed")
+    ann.click("#continue-link")
+    ann.wait_for_selector(".current-user-name:has-text('Ann')")
+    check("a confirmed address isn't asked about", ann.locator("#confirm-email-bar").count() == 0)
+    bob.goto(f"{SITE}/confirm.html#nonsense")
+    bob.wait_for_selector("text=expired")
+    check("a bad link confirms nothing", True)
+
     add_skill(ann, "Node.js" + SCRIPT)
     add_skill(bob, "K8s")
     add_skill(cat, "Kubernetes")
@@ -246,17 +308,50 @@ def visit(browser):
     cat.wait_for_function("[...document.querySelectorAll('#merge-into option')].some(o => o.text == 'Kubernetes (2)')")
     check("skills merge", cat.locator("#merge-into option", has_text="K8s").count() == 0)
     cat.locator("#admin-users li", has_text="Bob Ray").locator("[data-action=active]").click()
-    cat.wait_for_selector("text=Bob Ray (suspended)")
+    cat.wait_for_selector("text=Bob Ray (suspended")
     bob.goto(f"{SITE}/dashboard.html")
     bob.wait_for_url("**/login.html")
     check("a suspended person is signed out", True)
+
+    # A forgotten password
+    ann.goto(f"{SITE}/profile.html")
+    dan = browser.new_context(viewport={"width": 390, "height": 800}).new_page()
+    dan.set_default_timeout(10000)
+    dan.on("pageerror", lambda error: errors.append(f"reset: {error}"))
+    dan.goto(f"{SITE}/login.html")
+    dan.click("text=Forgot your password?")
+    dan.fill("#email", "ann@example.com")
+    picture(dan, "forgot")
+    dan.click("#forgot-button")
+    dan.wait_for_selector("#forgot-sent:not(.hidden)")
+    dan.goto(emailed_link("ann@example.com", "reset"))
+    dan.fill("#password", "Another1!x")
+    dan.fill("#confirm-password", "different")
+    dan.click("#reset-button")
+    dan.wait_for_selector("text=do not match")
+    dan.fill("#confirm-password", "Another1!x")
+    picture(dan, "reset")
+    check("the password page fits a phone", dan.evaluate("document.documentElement.scrollWidth <= innerWidth"))
+    dan.click("#reset-button")
+    dan.wait_for_url("**/login.html")
+    dan.fill("#email", "ann@example.com")
+    dan.fill("#password", "Another1!x")
+    dan.click("#login-button")
+    dan.wait_for_url("**/dashboard.html")
+    check("a forgotten password can be replaced", True)
+    ann.reload()
+    ann.wait_for_url("**/login.html")
+    check("which signs out everyone who knew the old one", True)
+    ann = dan
+    ann.on("dialog", lambda dialog: dialog.accept())
+    ann.set_viewport_size({"width": 1280, "height": 900})
 
     # Leaving
     ann.goto(f"{SITE}/profile.html")
     ann.fill("#delete-password", "wrong")
     ann.click("#delete-account-form button")
     ann.wait_for_selector("#delete-error:not(.hidden)")
-    ann.fill("#delete-password", PASSWORD)
+    ann.fill("#delete-password", "Another1!x")
     ann.click("#delete-account-form button")
     ann.wait_for_url("**/login.html")
     cat.reload()

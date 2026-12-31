@@ -63,10 +63,12 @@ async function handleRegister(event) {
             company
         };
         
-        await api.register(userData);
+        const user = await api.register(userData);
         
         // Show success message
-        showSuccess('Registration successful! Redirecting to login page...');
+        showSuccess(user.email_verified === false
+            ? 'Welcome! We sent you an email to confirm your address. Redirecting to login page...'
+            : 'Registration successful! Redirecting to login page...');
         
         // Redirect to login page after a short delay
         setTimeout(() => {
@@ -80,6 +82,66 @@ async function handleRegister(event) {
     }
 }
 
+// The link in an email ends with #token
+const mailToken = () => window.location.hash.slice(1);
+
+// Ask for a link to choose a new password
+async function handleForgot(event) {
+    event.preventDefault();
+    const button = document.getElementById('forgot-button');
+    button.disabled = true;
+    try {
+        const answer = await api.forgotPassword(document.getElementById('email').value.trim());
+        document.getElementById('forgot-form').classList.add('hidden');
+        const sent = document.getElementById('forgot-sent');
+        sent.textContent = `${answer.detail} The link in it works for an hour. If nothing comes, look in your spam folder.`;
+        sent.classList.remove('hidden');
+    } catch (error) {
+        showError(error.message);
+    } finally {
+        button.disabled = false;
+    }
+}
+
+// Choose the new password
+async function handleReset(event) {
+    event.preventDefault();
+    const password = document.getElementById('password').value;
+    if (password !== document.getElementById('confirm-password').value) {
+        showError('Passwords do not match.');
+        return;
+    }
+    const button = document.getElementById('reset-button');
+    button.disabled = true;
+    try {
+        await api.resetPassword(mailToken(), password);
+        api.clearToken();
+        sessionStorage.removeItem('currentUser');
+        showSuccess('Your password is changed. Redirecting to login page...');
+        setTimeout(() => { window.location.href = '/login.html'; }, 2000);
+    } catch (error) {
+        showError(error.message);
+        button.disabled = false;
+    }
+}
+
+function initResetPage() {
+    const choosing = Boolean(mailToken());
+    document.getElementById(choosing ? 'reset-form' : 'forgot-form').classList.remove('hidden');
+    document.getElementById('page-title').textContent = choosing ? 'Choose a New Password' : 'Forgot Your Password?';
+}
+
+async function initConfirmPage() {
+    const message = document.getElementById('confirm-message');
+    try {
+        await api.confirmEmail(mailToken());
+        message.textContent = 'Thank you! Your email address is confirmed.';
+    } catch (error) {
+        message.textContent = `${error.message} You can do that on any page once you're signed in.`;
+    }
+    document.getElementById('continue-link').classList.remove('hidden');
+}
+
 // Initialize auth pages
 document.addEventListener('DOMContentLoaded', () => {
     // Check if we're on the login page
@@ -89,6 +151,14 @@ document.addEventListener('DOMContentLoaded', () => {
         loginForm.addEventListener('submit', handleLogin);
     }
     
+    if (document.getElementById('reset-form')) {
+        initResetPage();
+        window.addEventListener('hashchange', () => window.location.reload());
+        document.getElementById('forgot-form').addEventListener('submit', handleForgot);
+        document.getElementById('reset-form').addEventListener('submit', handleReset);
+    }
+    if (document.getElementById('confirm-message')) initConfirmPage();
+
     // Check if we're on the register page
     const registerForm = document.getElementById('register-form');
     if (registerForm) {

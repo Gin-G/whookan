@@ -145,6 +145,23 @@ class ApiService {
         return this.request('/users/', 'POST', userData);
     }
 
+    /** Ask for an email with a link for choosing a new password */
+    async forgotPassword(email) {
+        return this.request('/auth/forgot', 'POST', { email });
+    }
+
+    async resetPassword(token, password) {
+        return this.request('/auth/reset', 'POST', { token, password });
+    }
+
+    async confirmEmail(token) {
+        return this.request('/auth/confirm', 'POST', { token });
+    }
+
+    async sendConfirmation() {
+        return this.request('/users/me/confirmation', 'POST');
+    }
+
     /**
      * Get current user profile
      * @returns {Promise} API response with user data

@@ -225,6 +225,8 @@ async function initCurrentUser() {
         });
         document.querySelectorAll('.admin-link').forEach(link => link.classList.toggle('hidden', !currentUser.is_admin));
         
+        askToConfirmEmail(currentUser);
+        
         // Dispatch event for components that need current user data
         const event = new CustomEvent('userLoaded', { detail: currentUser });
         document.dispatchEvent(event);
@@ -238,6 +240,27 @@ async function initCurrentUser() {
         }
         return null;
     }
+}
+
+// A reminder on every page until the address is confirmed
+function askToConfirmEmail(user) {
+    const nav = document.querySelector('nav');
+    if (user.email_verified !== false || !nav) return;
+    const bar = document.createElement('div');
+    bar.id = 'confirm-email-bar';
+    bar.setAttribute('role', 'status');
+    bar.className = 'bg-yellow-50 border-b border-yellow-200 px-4 py-2 text-sm text-center text-yellow-900 break-words';
+    bar.innerHTML = `Please confirm your email address with the link we sent to ${escapeHtml(user.email)}.
+        <button type="button" class="ml-1 font-medium underline">Send it again</button>`;
+    bar.querySelector('button').addEventListener('click', async event => {
+        event.target.disabled = true;
+        try {
+            bar.textContent = (await api.sendConfirmation()).detail;
+        } catch (error) {
+            bar.textContent = error.message;
+        }
+    });
+    nav.after(bar);
 }
 
 // Get current user data

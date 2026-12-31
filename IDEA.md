@@ -1,6 +1,6 @@
 ---
 status: active
-progress: 97
+progress: 100
 ---
 
 # WhoKan
@@ -50,7 +50,7 @@ Internal skill-discovery platform: people list what they know, search colleagues
 
 Live at https://whokan.nickknows.net — FastAPI + Postgres (CNPG), vanilla JS frontend, Helm/ArgoCD GitOps on Kubernetes. Registration, skills, search, forum and chat work end to end. Help requests go to one colleague or to everyone, and only the person who was helped can credit the helper.
 
-What's left is moderation, notifications, email (password reset), an admin surface, and rate limits and backups for production.
+Forgotten passwords and address confirmation go by email, from the same Gmail mailbox as SkiTunes.
 
 ## Todos
 
@@ -69,7 +69,7 @@ What's left is moderation, notifications, email (password reset), an admin surfa
 - [x] P1: Normalise skill names so Node.js, NodeJS and node js are one skill rather than three
 - [x] P1: Add skill endorsements so claimed skills can be corroborated
 - [x] P1: Paginate GET /users/ and GET /help-requests
-- [ ] P1: Add password reset, email verification and account deletion
+- [x] P1: Add password reset, email verification and account deletion
 - [x] P1: Build an admin surface for users, duplicate skills and content moderation
 - [x] P1: Decide whether WhoKan is single or multi tenant — nothing scopes data by company
 - [x] P2: Add readiness and liveness probes to the backend and frontend Deployments
